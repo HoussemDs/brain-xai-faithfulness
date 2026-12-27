@@ -1,0 +1,10 @@
+method,spearman_trained_vs_random,verdict
+M2_gradcam_early,-0.36716868983588313,FAIL (input-driven)
+M1_gradcam_final,-0.12517782638468977,PASS (model-dependent)
+M9_rex_exploratory,-0.09524739660506037,PASS (model-dependent)
+M3_saliency,0.23285285265358568,PASS (model-dependent)
+M6_vargrad,0.2614690075139774,PASS (model-dependent)
+M5_smoothgrad,0.30108536824951204,FAIL (input-driven)
+M8_guided_backprop,0.3215664267885352,FAIL (input-driven)
+M7_lrp,0.38757532657923516,FAIL (input-driven)
+M4_integrated_gradients,0.9247774014064841,FAIL (input-driven)

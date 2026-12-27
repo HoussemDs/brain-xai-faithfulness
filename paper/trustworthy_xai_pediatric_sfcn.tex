@@ -1,0 +1,922 @@
+\documentclass[11pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{siunitx}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+\usepackage[round]{natbib}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{longtable}
+
+\graphicspath{{figures/}}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parskip}{0.4em}
+\setlength{\parindent}{0pt}
+
+\title{\textbf{Validating attribution methods for a frozen pretrained SFCN on pediatric brain MRI}}
+
+\author{Houssem Eddine\\[2pt]
+\small ESPRIT, Tunis, Tunisia\\
+\small \texttt{houssemeddineds@gmail.com}\\
+\small ORCID: \href{https://orcid.org/0009-0007-2027-2520}{0009-0007-2027-2520}}
+
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Explanation maps are often used to support anatomical claims about 3D brain-MRI classifiers, but they are
+rarely tested first. I test nine attribution methods on a frozen pretrained Simple Fully Convolutional Network
+(SFCN), a brain-age model, using an age-group proxy task on 96 children from the public Calgary Preschool
+control cohort. I ask whether each method is faithful to the model, whether it depends on the learned weights,
+whether the methods agree, and whether region-level claims survive multiple-comparison correction. The
+faithfulness ranking depends on what removed voxels are replaced with. With zero fill, box occlusion has the
+lowest deletion AUC (0.24 against 0.54--0.87), partly by construction; with blur fill, Guided Backprop is best
+on both deletion and insertion; with mean fill, the insertion curve is uninformative. In a randomized-weight
+sanity check four methods passed and five failed, two of them narrowly; Integrated Gradients failed clearly
+(Spearman $r=0.92$ between trained and random models). Methods agreed only weakly (mean pairwise Spearman
+0.31), and the two Grad-CAM variants were anti-correlated. In the region
+test, three regions (Precentral Gyrus, Superior Parietal Lobule and Middle Frontal Gyrus) passed both the
+registered and a stricter contiguous null under the primary mean fill, but their effects are small (0.03 to 0.09),
+the stricter results sit just under the threshold, and none passes under zero fill, so I do not treat them as
+established anatomy. The proxy classifier is modest (66\% cross-validated accuracy) and no claim is
+made about prenatal alcohol exposure; the contribution is a validation template that shows why attribution maps
+should be tested before they are read anatomically.
+\end{abstract}
+
+\textbf{Keywords:} explainable AI, saliency maps, faithfulness, sanity checks, pediatric
+MRI, brain age, SFCN, prenatal alcohol exposure.
+
+\section{Introduction}
+
+Deep classifiers for 3D brain MRI are increasingly accompanied by saliency or
+class-activation maps that purport to show \emph{where} the network looks. When those maps
+are read anatomically (``the model attends to the corpus callosum''), they migrate
+quickly into clinical narrative. But attribution methods are known to disagree with each
+other and, in some cases, to produce the same map whether or not the model has learned
+anything \citep{adebayo2018}. Before an explanation is trusted enough to support a claim
+about a brain region, four questions should be answered: is it \emph{faithful} (do the
+voxels it highlights actually drive the model?), is it \emph{model-driven} (does it change when the learned weights are destroyed?), is it \emph{consistent} (do independent
+methods agree on which regions matter?), and is it \emph{anatomically valid} under a corrected
+statistical test? I use ``consistency'' in the specific sense of cross-method agreement; I
+do not test map stability under input perturbation or random seeds, which I flag as a
+limitation (Section~\ref{sec:limits}).
+
+\citet{das2024} trained a frozen pretrained SFCN to detect prenatal alcohol exposure (PAE)
+from pediatric brain MRI and reported explanations as a \emph{preliminary} step: a single
+Grad-CAM method, with only one named region (white-matter volume) formally tested
+($t=-0.73$, $p=0.47$). The PAE scans are not public. This work does not attempt to reproduce
+their clinical result. Instead, it takes the identical frozen SFCN backbone and asks the
+four validation questions above on a task the public data can actually support: an
+age-group proxy, which is appropriate because the frozen network is a brain-age model and
+age is the signal its features encode.
+
+My contributions are: (i) a pre-specified, multi-method validation template for 3D-MRI
+attribution combining faithfulness, randomized-weight sanity checks, resolution, cross-method
+agreement, and a corrected anatomical region test; (ii) an empirical verdict over nine
+methods on a real neuroimaging backbone; and (iii) a public, reproducible pipeline. The
+main finding is that \emph{method choice is not a detail}: the faithfulness ranking changes with the fill, one widely used method (Integrated Gradients) fails the sanity check,
+and methods agree only weakly on which regions matter.
+
+The paper takes these questions in turn. I answer \emph{faithful?} with deletion
+and insertion AUC (Section~\ref{sec:faith}), \emph{model-driven rather than input-driven?}
+with a randomized-weight sanity check (Section~\ref{sec:sanity}), \emph{consistent?} with
+cross-method agreement (Section~\ref{sec:agree}), and \emph{anatomically valid?} with a
+multiple-comparison-corrected region-masking test (Section~\ref{sec:region}); resolution
+(Section~\ref{sec:res}) measures whether a map is fine enough to name a structure at all.
+
+\section{Related work}
+
+\subsection{Attribution methods and why they must be validated}
+Attribution methods assign each input voxel a score for how much it drove a prediction, but
+they compute that score in very different ways, and the differences matter for what a map can
+be trusted to show. \emph{Gradient} methods (Saliency \citep{simonyan2014}, Integrated Gradients
+\citep{sundararajan2017}, SmoothGrad \citep{smilkov2017}, VarGrad \citep{adebayo2018}) read
+the sensitivity of the output to each voxel and so produce voxel-resolution but often noisy
+maps. \emph{Class-activation} methods (Grad-CAM \citep{selvaraju2017}) weight the network's
+last convolutional feature maps, yielding smooth, coarse localizations at the resolution of
+that feature grid. \emph{Relevance-propagation} methods (LRP \citep{bach2015}) redistribute
+the output backward through the network under conservation rules. \emph{Perturbation/occlusion}
+methods (RISE \citep{petsiuk2018}; here, a box occlusion inspired by ReX \citep{chockler2024rex}) instead mask parts of the
+input and watch the prediction move, so they test the model directly rather than reading its
+internals. Because these mechanisms differ, the same scan can yield maps that disagree on
+which region matters, so a validation step is necessary.
+
+A body of work shows that a visually convincing map need not reflect anything the model
+learned. \citet{adebayo2018} found that several popular methods are largely invariant to
+randomizing the model's weights, so their output cannot be explaining learned structure; my
+randomized-weight sanity check follows that logic. \citet{kindermans2019} showed saliency can
+change under input shifts that leave the model unchanged, and \citet{ghorbani2019} that
+interpretations are fragile to imperceptible perturbations. To move past appearance, two
+functional criteria are now standard: occlusion-based faithfulness, measured as the
+prediction drop when the highlighted voxels are removed (deletion/insertion
+\citep{petsiuk2018}) or as retraining-based importance (ROAR \citep{hooker2019}). However,
+this validation literature is almost entirely 2D natural-image classification. The handful of
+medical-imaging studies that test attribution robustness
+\citep{eitel2019,arun2021} report that saliency maps are often unreliable for localization,
+yet 3D neuroimaging attributions are still routinely read anatomically without any such check.
+That gap, a full multi-criterion validation of attribution on a real 3D brain-MRI
+backbone, is what this paper addresses.
+
+\subsection{Relation to Das et al.\ (2024)}
+This is independent research, carried out by an author not affiliated with the original
+study, that builds on and extends the explainability step that \citet{das2024} explicitly
+flagged as preliminary. The original contribution, the frozen-SFCN transfer-learning
+approach to prenatal alcohol exposure and its clinical framing, is theirs; my contribution
+is the validation template applied to the same backbone on public data. It does not re-examine
+their clinical conclusion, which I cannot access, and every use I make of their design is
+cited as such. I
+outline five next steps for extending the original analysis (a finer explanation grid,
+multi-region testing, site and recruitment controls, age control, and one scan per child),
+each addressed in Section~\ref{sec:open} to the extent the public data allow. The complete preregistered protocol (\href{https://doi.org/10.17605/OSF.IO/JYCNR}{OSF \texttt{jycnr}, doi:10.17605/OSF.IO/JYCNR}, registered 7 November 2026) accompanies this work in the project repository; amendments made after registration are logged in sections~9 and~10 of \texttt{docs/prenatal\_xai\_plan.md}.
+
+\section{Methods}
+
+\subsection{Data and cohort}
+I use the public Calgary Preschool control cohort \citep{reynolds2020} (OSF fork
+\texttt{5kz2p}, CC-BY 4.0), restricted to the 96 children who carry a demographic label and a
+usable T1 scan. The public release is longitudinal and lists multiple
+visits per child; its T1 sheet lists 279 scans for these 96 children. I take one scan per
+child (the first by scan identifier, a fixed rule that ignores age and image quality), with child-grouped cross-validation. Cohort
+demographics are in Table~\ref{tab:cohort}. The proxy task is age dichotomized at the cohort
+median (3.64 y): 48 older (label 1), 48 younger (label 0), a perfectly balanced
+binary problem (Fig.~\ref{fig:cohort}).
+
+\begin{table}[H]
+\centering
+\caption{Cohort characteristics ($n=96$ children, one scan each).}
+\label{tab:cohort}
+\begin{tabular}{lr}
+\toprule
+Characteristic & Value \\
+\midrule
+N children & 96 \\
+Age, years, mean (SD) & 3.84 (0.83) \\
+Age, years, range & 2.58 to 6.90 \\
+Male, n (\%) & 50 (52.1) \\
+Female, n (\%) & 46 (47.9) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Preprocessing}
+Each volume underwent ANTs \citep{avants2011} N4 bias correction \citep{tustison2010},
+antspynet deep-learning brain extraction \citep{tustison2021},
+affine registration to a brain-extracted 1\,mm MNI152 template, cropping to $160\times192\times160$, the input
+space in which the SFCN was pretrained, and division by the mean intensity of the nonzero voxels. The non-zero fraction is 0.40 to 0.42 for every volume and Dice overlap with the template mask is at least 0.947. I inspected all 96 in axial and mid-sagittal views (Fig.~\ref{fig:qc}); some scans show ringing or motion artifacts (for example PS14\_007, PS14\_050, PS14\_059 and PS14\_078) and were kept. Registering to an adult template is deliberate and differs from \citet{das2024},
+who registered to a pediatric atlas and used FSL-BET + SynthStrip. Because the backbone is
+frozen and never fine-tuned, its features are only valid on inputs drawn from the adult
+UK~Biobank/MNI152 distribution it was trained on; registering the children into a pediatric
+template would move the inputs off that distribution and invalidate the very features I am
+examining. Keeping the model's native space is therefore the least invasive option
+for a frozen backbone. Its one cost is that an adult atlas is then applied to preschool brains
+through affine-only registration, so region-level anatomical labels are approximate; I bound
+that cost in Section~\ref{sec:limits}.
+
+\subsection{Model}
+I use the original SFCN \citep{peng2021}, a lightweight fully convolutional brain-age
+network, with its six convolutional blocks frozen. The frozen backbone uses the UK~Biobank
+brain-age weights released by \citet{peng2021} in their official repository
+\citep{sfcnweights} (checkpoint \texttt{brain\_age/run\_20190719\_00\_epoch\_best\_mae.p}); I
+did not retrain the backbone. A 512-unit head with a 2-logit softmax
+replaces the PAE head of \citet{das2024} and is trained for the age-group proxy (ReLU, dropout 0.5, cross-entropy, Adam with learning rate $10^{-3}$, 100 full-batch epochs, on the flattened final feature maps). All attributions are
+computed with respect to this frozen-backbone, trained-head model, using the head trained on
+the full 96-child cohort; the cross-validation in Section~\ref{sec:proxyclf} is a separate
+accuracy estimate and does not feed the attribution model.
+
+\subsection{Explanation methods}
+I compare nine methods (Table~\ref{tab:methods}), spanning gradient, class-activation,
+relevance-propagation, and occlusion families. M8 (Guided Backprop \citep{springenberg2015})
+is included as a negative control; M1 (final-block Grad-CAM) is the method used by
+\citet{das2024}. Captum \citep{kokhlikyan2020} provides M1--M6 and M8; zennit
+\citep{anders2021} provides M7; M9 is a single-pass 3D box occlusion: each cell of a $5\times6\times5$ grid (32\,mm cubes) is set to zero in turn, the drop in target-class probability is recorded, and the grid of drops is upsampled trilinearly. It is a simplification inspired by ReX \citep{chockler2024rex} and does not run ReX's causal search. All attributions are
+computed toward each scan's true proxy-label class, on all 96 children. Integrated Gradients
+uses a zero-image baseline and 32 steps; SmoothGrad and VarGrad use 20 noised samples
+($\sigma=0.1$); Grad-CAM targets the final (M1) and an earlier (M2) convolutional block; M2 uses the third block, \texttt{conv\_2} in the code, which numbers blocks from zero.
+
+\begin{table}[H]
+\centering
+\caption{The nine explanation methods.}
+\label{tab:methods}
+\begin{tabular}{llll}
+\toprule
+ID & Method & ID & Method \\
+\midrule
+M1 & Grad-CAM, final block (Das et al.) & M6 & VarGrad \\
+M2 & Grad-CAM, earlier block & M7 & LRP (EpsilonPlusFlat) \\
+M3 & Saliency & M8 & Guided Backprop (control) \\
+M4 & Integrated Gradients (32 steps) & M9 & Box occlusion (3D) \\
+M5 & SmoothGrad (20 samples) & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Metrics and statistics}
+\label{sec:metrics}
+Each metric below answers one of the framing questions; two supporting metrics
+(resolution, and the classifier/probe checks) show whether the map and the proxy are even
+interpretable. Table~\ref{tab:metrics} is the map from metric to question to pass criterion;
+the paragraphs that follow give the detail.
+
+\begin{table}[H]
+\centering
+\caption{What each metric measures, the question it answers, and what counts as a pass.}
+\label{tab:metrics}
+\small
+\begin{tabular}{>{\raggedright}p{2.6cm}>{\raggedright}p{4.2cm}>{\raggedright\arraybackslash}p{5.2cm}}
+\toprule
+Metric & Question answered & Pass / reading \\
+\midrule
+Faithfulness & Do the highlighted voxels drive the output? & Low deletion AUC, high insertion AUC \\
+Sanity & Is the map model-driven, not input-driven? & $|r|<0.3$ between trained and random model \\
+Agreement & Do independent methods agree on regions? & High pairwise region-level $r$ \\
+Region test & Which regions is the \emph{model} sensitive to, under correction? & Survives BH-FDR $q=0.05$ vs.\ the registered random-region null (200 draws) \\
+Resolution & Is the map fine enough to name a structure? & Supporting: top-5\% mass, blob count \\
+Classifier / probe & Is the proxy signal real (not noise)? & Supporting: above-chance CV, permutation $p$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Faithfulness (question 1).} Deletion and insertion AUC \citep{petsiuk2018} (lower
+deletion AUC is better). This is a partial-deletion curve, not a full 0--100\% sweep: I remove
+the top-ranked voxels at four fractions (5, 10, 20, 30\%) with a zero fill (the registration names no fill for these curves; a mean fill, the scan's mean over brain voxels, and a blur fill, a Gaussian blur of the scan with $\sigma=4$ voxels, were added later, Section~\ref{sec:faith}) and integrate the
+predicted-class probability over that range. The curve stops at 30\%, so the AUC should be read as ``area over 5--30\% deletion,'' not the conventional
+full-curve value. If a map is faithful, deleting what it ranks highest should collapse the
+prediction fastest.
+
+\textbf{Sanity (question 2).} Spearman correlation of a method's map between the trained model
+and a fully reinitialized model \citep{adebayo2018}; low correlation is good. The
+reinitialization is complete, not head-only: I deep-copy the model and call
+\texttt{reset\_parameters()} on every module that defines it, so \emph{all six convolutional
+backbone blocks and the classifier head} are reset from a fixed seed. This matters for
+interpreting the result: a method that stays correlated here is unchanged even when the entire
+network, including the frozen feature extractor, is random, so its map cannot be reflecting
+learned structure. I use the standard complete-randomization variant; the layer-by-layer
+cascading variant of \citet{adebayo2018} was not run (Section~\ref{sec:limits}). Maps are
+compared as the per-voxel absolute attribution: for each scan, one Spearman correlation is taken over
+all voxels of the two maps, and these are averaged over the 96 scans; the random model is a single reinitialization from a fixed seed, so
+the check uses one random draw rather than an average over seeds. A method is scored PASS when
+$|r|<0.3$; this band is a threshold fixed in the analysis code, not a registered or published constant, and is drawn as the
+dotted lines in Fig.~\ref{fig:sanity}.
+
+\textbf{Agreement (question 3).} Pairwise Spearman correlation of region-level scores:
+if the methods are measuring the same underlying signal, their regional rankings should line
+up.
+
+\textbf{Region test (question 4).} In plain terms, this test asks which brain regions
+the \emph{model} actually depends on, and it does so \emph{without reference to any saliency
+map}: for each Harvard--Oxford cortical region \citep{desikan2006,makris2006} I blank the
+region's voxels and record the drop in predicted-class probability. A large drop means the
+model relied on that region. This is why it is a masking test on model output, not an
+attribution test; it validates the model's regional dependence directly, so it offers an
+independent reference to compare the maps against. Significance is tested against the pre-registered null of 200 random same-size regions,
+with Benjamini--Hochberg correction at $q=0.05$ \citep{benjamini1995} applied across all 96 region-by-fill tests
+(48 regions under each fill). The primary fill is mean-intensity, as registered; zero fill was registered as a check.
+Observed effects and every null value are means over all 96 scans. The $p$-value is the share of null values at
+least as large in magnitude as the observed effect, with one added to numerator and denominator. The registered
+random regions are voxel sets drawn at random from inside the cortical atlas (smallest attainable
+$p=1/201\approx0.005$). Such scattered voxels disturb the input much less than a solid region does, so this null is
+easy to pass. I therefore added a post-hoc sensitivity analysis with 500 draws made by translating the real mask and
+clipping it to the cortical atlas (a contiguous null, smallest attainable $p=1/501\approx0.002$). A clipped draw is
+kept if it retains at least 60\% of the region's voxels, so it can be smaller than the region; if no draw qualifies
+in 60 attempts, the region itself is used. To save computation, sampling for a region stopped once its final $p$ was
+certain to exceed 0.05; such a region cannot pass Benjamini--Hochberg at $q=0.05$, so no decision changes, and its
+reported $p$ is a lower bound. The sensitivity analysis is exploratory and is listed in
+Section~\ref{sec:deviations}.
+
+\textbf{Resolution (supporting).} Two measures show how localized a map is, and hence whether it is fine enough to name a structure: the fraction of attribution mass in the top 5\% of voxels, and blob count. Blob count is the number of 6-connected components among voxels whose absolute attribution is at or above the map's 95th percentile. It measures fragmentation, not blob size.
+
+\textbf{Uncertainty and significance.} 95\% bootstrap CIs (10{,}000 resamples, resampled by
+child) on the faithfulness metrics and, with 2{,}000 resamples, on the probe AUC; the sanity correlations, agreement values and other summaries are point estimates. The classifier check is a repeated (10$\times$) stratified 5-fold CV
+grouped by child, plus a 1{,}000-permutation test against chance, establishing that the proxy
+signal is real before any map is interpreted. The linear probes are logistic regressions, and age is regressed with ridge regression (both with scikit-learn defaults). All tests were logged with raw and corrected
+$p$-values; tests run after seeing the data are flagged exploratory in the pre-specified plan.
+
+\section{Results}
+
+\subsection{Proxy classifier (a sanity check, not a result)}
+\label{sec:proxyclf}
+The head need only learn the proxy well enough to make attributions meaningful; its accuracy
+is not a scientific claim. Cross-validated accuracy was $0.659\pm0.092$ over 50 fits
+(sensitivity 0.641, specificity 0.678), and a linear probe on the frozen features reached
+0.707 on a single split (permutation $p=0.001$, 1{,}000 permutations). The proxy is decodable above chance but only modestly.
+
+\subsection{Faithfulness}
+\label{sec:faith}
+The answer to question~1 (do the highlighted voxels drive the output?) depends on the perturbation fill
+(Table~\ref{tab:fills}; confidence intervals in Appendix~\ref{app:fills}).
+
+\textbf{Zero fill.} Box occlusion (M9) has the lowest deletion AUC (0.239 [0.198, 0.283], against 0.54--0.87 for
+the rest) and the highest insertion AUC (0.702). Its paired insertion advantage over Guided Backprop is $+0.161$
+[0.058, 0.264]. This is partly by construction: M9 ranks regions by how much zeroing them changes the prediction,
+which is what zero-fill deletion measures. Zero blanking is also out of distribution, so this ranking may reflect
+the model's response to blanking more than faithfulness (Fig.~\ref{fig:faith}).
+
+\textbf{Mean fill.} Insertion AUC is 0.50 to 0.502 for every method, the same as the random-order baseline. Per
+scan it is close to 0 for half of the children and close to 1 for the other half, so adding up to 30\% of the
+voxels does not change the predicted class, and these values say nothing about the maps. Deletion AUC separates
+the methods less clearly, and M2, M7 and M8 are worse than random order (0.636).
+
+\textbf{Blur fill.} Guided Backprop has the lowest deletion AUC (0.630) and the highest insertion AUC (0.917);
+box occlusion minus Guided Backprop in insertion AUC is $-0.375$ [$-0.430$, $-0.320$].
+
+Early-block Grad-CAM (M2) has the highest deletion AUC of the nine methods under all three
+fills, but its maps are constant for many children (Section~\ref{sec:sanity}), and the voxel ranking is then
+arbitrary. The random-order baseline also depends on the fill (deletion 0.624, 0.636 and 0.913 for zero, mean and
+blur), so deletion AUC is not a fill-independent scale. I therefore do not name a most faithful method.
+
+\begin{table}[H]
+\centering
+\caption{Faithfulness under three fills. Deletion AUC (lower is better) and insertion AUC (higher is better), all 96
+children, same frozen model. Mean and blur fills were added after the first run. The random-order baseline is
+measured per fill. Bold marks the best method in each column; no method is marked for mean-fill insertion, which is uninformative.}
+\label{tab:fills}
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+& \multicolumn{3}{c}{Deletion AUC} & \multicolumn{3}{c}{Insertion AUC} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Method & Zero & Mean & Blur & Zero & Mean & Blur \\
+\midrule
+M1 Grad-CAM (final) & 0.617 & \textbf{0.562} & 0.890 & 0.325 & 0.500 & 0.499 \\
+M2 Grad-CAM (early) & 0.871 & 0.837 & 0.908 & 0.482 & 0.500 & 0.505 \\
+M3 Saliency & 0.576 & 0.607 & 0.718 & 0.482 & 0.500 & 0.717 \\
+M4 Integrated Gradients & 0.535 & 0.606 & 0.794 & 0.523 & 0.500 & 0.594 \\
+M5 SmoothGrad & 0.555 & \textbf{0.562} & 0.722 & 0.475 & 0.500 & 0.690 \\
+M6 VarGrad & 0.549 & 0.582 & 0.740 & 0.452 & 0.500 & 0.656 \\
+M7 LRP & 0.620 & 0.757 & 0.762 & 0.468 & 0.502 & 0.651 \\
+M8 Guided Backprop & 0.625 & 0.642 & \textbf{0.630} & 0.541 & 0.500 & \textbf{0.917} \\
+M9 box occlusion & \textbf{0.239} & 0.591 & 0.776 & \textbf{0.702} & 0.502 & 0.541 \\
+\midrule
+Random order (baseline) & 0.624 & 0.636 & 0.913 & 0.500 & 0.500 & 0.547 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{08_faithfulness.png}
+\caption{Deletion AUC under zero fill across the nine methods (labels M1--M9 as in Table~\ref{tab:methods}). Lower is more faithful; bars show 95\% CIs by child; the dotted line is random order.}
+\label{fig:faith}
+\end{figure}
+
+\subsection{Randomized-weight sanity check}
+\label{sec:sanity}
+Addressing question~2 (is the map model-driven rather than input-driven?),
+four methods pass the $|r|<0.3$ threshold and five do not (Table~\ref{tab:sanity}, Fig.~\ref{fig:sanity}). Integrated Gradients fails clearly
+($r=0.92$): its map is almost unchanged when every layer, backbone and head, is reinitialized,
+so on this network it reflects image structure rather than learned content. Part of this is mechanical: with the zero baseline I
+use, Integrated Gradients is closely related to the input-times-gradient form, so a dependence on input
+intensity is built into the method and survives weight randomization \citep{sundararajan2017}. LRP (0.39) and early-block Grad-CAM ($-0.37$) also fail. SmoothGrad (0.301) and Guided Backprop (0.32) sit just above the threshold, so their verdicts would change with a slightly different cut-off or random draw. Guided Backprop was included as a negative control and is reported by \citet{adebayo2018} to be largely invariant to model randomization.
+
+For early-block Grad-CAM the correlation is defined for only 47 of the 96 children. For the other 49 at least one of the two maps is constant (most likely all zero after the ReLU), so the correlation is undefined. Its sanity value and its other scores should be read with that limit. The check uses one complete randomization, so passing it is necessary, not sufficient.
+
+\begin{table}[H]
+\centering
+\caption{Randomized-weight sanity check. Spearman correlation, trained vs.\ random model
+(lower is better).}
+\label{tab:sanity}
+\begin{tabular}{lcl}
+\toprule
+Method & Spearman (trained vs.\ random) & Verdict \\
+\midrule
+M9 box occlusion & $-0.095$ & PASS \\
+M1 Grad-CAM (final) & $-0.125$ & PASS \\
+M3 Saliency & 0.233 & PASS \\
+M6 VarGrad & 0.261 & PASS \\
+M5 SmoothGrad & 0.301 & FAIL \\
+M8 Guided Backprop & 0.322 & FAIL \\
+M2 Grad-CAM (early), 47 children & $-0.367$ & FAIL \\
+M7 LRP & 0.388 & FAIL \\
+\textbf{M4 Integrated Gradients} & \textbf{0.925} & \textbf{FAIL} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{09_sanity.png}
+\caption{Sanity check: similarity between trained-model and random-model attributions. Dotted lines mark $|r|=0.3$; green is PASS, red is FAIL.}
+\label{fig:sanity}
+\end{figure}
+
+\subsection{Resolution}
+\label{sec:res}
+The three methods that operate on a coarse grid or produce ReLU class-activation maps (M1, M2 and M9) have about three to four blobs each (Fig.~\ref{fig:resolution}, log scale), while the
+voxel-level methods fragment into more than ten thousand small blobs (SmoothGrad $\approx$21{,}000, Saliency $\approx$42{,}000). Early-block Grad-CAM maps are empty for some children (Fig.~\ref{fig:example} shows one). An empty map counts as one blob with no top-5\% mass in these averages, so both M2 values are lower than its non-empty maps alone would give. This bears directly on the first next step in Section~\ref{sec:open}: the explanation grid is coarser than many named structures.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{12_resolution.png}
+\caption{Resolution: top-5\% attribution mass and blob count per method. Mean over 96 scans; the vertical axis is logarithmic.
+M1, M2 and M9 show $\approx$3--4 blobs, against roughly $10^{4}$ to $4\times10^{4}$ for voxel-level methods.}
+\label{fig:resolution}
+\end{figure}
+
+\subsection{Cross-method agreement}
+\label{sec:agree}
+\begin{sloppypar}
+The mean pairwise region-level Spearman correlation over the 36 method pairs is only 0.31 (Fig.~\ref{fig:agreement};
+full matrix in Appendix~\ref{app:agree}). Saliency, SmoothGrad and VarGrad (M3, M5, M6) agree closely
+($r=0.92$ to $0.99$), while the two Grad-CAM variants are anti-correlated ($r=-0.72$). Box occlusion correlates
+most with Integrated Gradients ($r=0.58$), final-block Grad-CAM ($r=0.56$) and Saliency ($r=0.54$), and is
+anti-correlated with early-block Grad-CAM ($r=-0.69$). Which regions one reports therefore depends heavily on the
+method.
+
+As an exploratory check for non-monotonic agreement, I computed mutual information (kNN estimator,
+1{,}000-permutation null) between the region-score vectors of each pair. It follows the size of the Spearman
+correlation closely (rank correlation 0.85 with $|\rho|$ over the 36 pairs). Of the 22 pairs with permutation
+$p<0.05$, only one has $|r|<0.3$ (M1 with Integrated Gradients, Spearman 0.13, $p=0.048$), and it does not
+survive correction for 36 tests. Mutual information finds no agreement that Spearman misses.
+\end{sloppypar}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\linewidth]{11_agreement.png}
+\caption{Pairwise cross-method agreement (region-level Spearman correlation).}
+\label{fig:agreement}
+\end{figure}
+
+\subsection{Anatomical region test}
+\label{sec:region}
+\textbf{Registered analysis.} Under the primary mean-intensity fill, 31 of 48 regions pass at $q=0.05$, and under
+the zero-fill check 36 pass. This count says little by itself. Of the 31 mean-fill regions, 24 change the probability
+by less than 0.01, three of them in the opposite direction: scattered voxels barely move the output, so almost any
+solid region beats them.
+
+\textbf{Sensitivity analysis.} Under the 500-draw contiguous null, three mean-fill regions survive: the Precentral
+Gyrus (effect 0.094), the Superior Parietal Lobule (0.033) and the Middle Frontal Gyrus (0.029). All three also pass
+the registered null. One zero-fill region survives, the Subcallosal Cortex (0.240). Each of the four has no null draw
+as large as its effect and FDR $p=0.048$. Table~\ref{tab:regions} lists them, all 48 regions are in
+Appendix~\ref{app:regions}, and Fig.~\ref{fig:regions} plots both nulls.
+
+\textbf{Interpretation.} The three mean-fill regions are candidates for regions the model is sensitive to, but the
+evidence is limited. Their effects are small. With zero fill none of them passes either null, and the zero-fill
+survivor passes only when correction is pooled over both fills (within the zero fill alone, none passes the
+contiguous null). The sensitivity $q$-values sit just under 0.05, at the resolution of 500 draws, and that null was
+chosen after the data were seen. These results describe this model's dependence on atlas-labelled voxels; I make no
+claim about anatomy in preschool children.
+
+\begin{table}[H]
+\centering
+\caption{Regions passing both the registered and the sensitivity null.
+FDR $p$ is BH-corrected over all 96 region-by-fill tests. Effect is the probability drop on masking; $n$ is the
+region's voxel count.}
+\label{tab:regions}
+\small
+\begin{tabular}{llrrrr}
+\toprule
+ & & & & \multicolumn{2}{c}{FDR $p$} \\
+\cmidrule(lr){5-6}
+Fill & Region & Effect & $n$ voxels & Registered & Sensitivity \\
+\midrule
+mean & Precentral Gyrus & 0.094 & 70{,}031 & 0.009 & 0.048 \\
+mean & Superior Parietal Lobule & 0.033 & 23{,}450 & 0.009 & 0.048 \\
+mean & Middle Frontal Gyrus & 0.029 & 45{,}499 & 0.009 & 0.048 \\
+zero & Subcallosal Cortex & 0.240 & 9{,}021 & 0.009 & 0.048 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Method-to-masking agreement.} For each method I correlated its mean absolute attribution per region with
+the zero-fill masking effect over the 48 regions (Spearman; permutation $p$ from 10{,}000 shuffles). I used zero
+fill because 46 of the 48 mean-fill effects are below 0.03. This analysis is exploratory. Final-block Grad-CAM has
+the highest correlation ($\rho=0.33$, $p=0.022$), which does not survive correction over nine methods. Box occlusion
+gives 0.15 ($p=0.30$), and the other seven methods lie between $-0.09$ and 0.04
+(\texttt{results/}\allowbreak\texttt{method\_vs\_}\allowbreak\texttt{masking\_correlation.csv}). The regions are
+spatially autocorrelated, so these $p$-values are optimistic. I claim no anatomical validity for any method.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{10_region_nulls.png}
+\caption{Region masking under the registered null (top, 200 random voxel sets) and the sensitivity null (bottom,
+500 contiguous draws), mean fill (left) and zero fill (right). Masking effect vs.\ $-\log_{10}$ FDR $p$ (BH pooled
+over all 96 region-by-fill tests). Note the different horizontal scales (mean fill up to about 0.09, zero fill up to about 0.30). Dashed line marks $q=0.05$; red points survive the pooled correction. Regions whose sampling stopped early are plotted at their lower-bound values, which in the sensitivity panels lie just below the line.}
+\label{fig:regions}
+\end{figure}
+
+\subsection{Layer probes and qualitative example}
+\label{sec:example}
+The registered comparison uses linear probes on the raw block activations. The third block is
+the layer I registered as ``block 2'' and ran as \texttt{conv\_2}; the code numbers blocks from zero
+(Section~\ref{sec:deviations}). Over $10\times$ repeated 5-fold child-grouped cross-validation, the third block reaches accuracy 0.697 (AUC 0.761) and block~6 reaches 0.687 (AUC 0.745). On a single split the values are 0.762 and 0.707. Block~6 does not beat the third block.
+
+As an exploratory depth profile I also average-pooled every block to the common $5\times6\times5$ grid (Table~\ref{tab:depth}, Fig.~\ref{fig:probes}). Block~5 is highest (accuracy 0.726, AUC 0.797), followed by block~6. With pooled features block~6 exceeds the third block in AUC by 0.170 [0.051, 0.285] and the second block by 0.072 [$-0.039$, 0.177] (bootstrap over children, 2{,}000 resamples, on out-of-fold scores averaged over repeats). Pooling changes the third block's result, so this profile does not replace the raw-activation comparison above.
+
+\begin{table}[H]
+\centering
+\caption{Exploratory depth profile of the linear probe on pooled features (age group, median split), blocks 1 to 6 (\texttt{conv\_0} to \texttt{conv\_5}). Accuracy and AUC are means over
+$10\times$ repeated 5-fold child-grouped cross-validation; AUC intervals are 95\% bootstrap intervals over the 96 children; the last column is the Spearman
+correlation between the out-of-fold ridge prediction and age. Paired AUC differences in the text use out-of-fold scores averaged over repeats. The intervals also use these averaged scores, so they need not be centred on the mean AUC. Block~6 accuracy differs slightly from the raw-activation run (0.690 against 0.687) because the two were fitted separately.}
+\label{tab:depth}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Block & Features & Accuracy & AUC [95\% CI] & Age $\rho$ \\
+\midrule
+1 (\texttt{conv\_0}) & 4{,}800 & 0.452 & 0.492 [0.286, 0.506] & 0.19 \\
+2 (\texttt{conv\_1}) & 9{,}600 & 0.595 & 0.641 [0.566, 0.783] & 0.47 \\
+3 (\texttt{conv\_2}) & 19{,}200 & 0.532 & 0.576 [0.468, 0.695] & 0.42 \\
+4 (\texttt{conv\_3}) & 38{,}400 & 0.595 & 0.650 [0.590, 0.796] & 0.52 \\
+5 (\texttt{conv\_4}) & 38{,}400 & 0.726 & \textbf{0.797} [0.716, 0.887] & 0.57 \\
+6 (\texttt{conv\_5}) & 9{,}600 & 0.690 & 0.745 [0.646, 0.843] & 0.24 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A representative scan across all nine methods
+(Fig.~\ref{fig:example}) illustrates the resolution and agreement differences quantified above.
+The percentage above each panel is the share of that method's absolute attribution lying outside the brain (voxels with zero intensity after brain extraction) for this scan only.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.6\linewidth]{14_layer_probes.png}
+\caption{Depth profile of the linear probe across the six blocks: ROC AUC with 95\% bootstrap intervals over children, and accuracy (Table~\ref{tab:depth}).}
+\label{fig:probes}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{15_methods_example.png}
+\caption{Qualitative attribution maps for one representative scan (CL\_DEV\_023) across all nine methods, on the same
+mid-sagittal slice. Each panel overlays the top 10\% of absolute attribution among brain voxels in this slice;
+attribution outside the brain is not drawn. The percentage in each title is the share of that method's absolute
+attribution outside the brain over the whole volume for this scan. The square patches in the final-block Grad-CAM (M1)
+panel come from its $5\times6\times5$ grid, enlarged by nearest neighbour so that each cell covers a 32\,mm cube. Early-block Grad-CAM (M2) is empty for this
+scan after its ReLU. The resolution and agreement differences
+quantified in Figs.~\ref{fig:resolution} and \ref{fig:agreement} are visible here.}
+\label{fig:example}
+\end{figure}
+
+\section{Discussion}
+
+\subsection{Pre-specified hypotheses}
+\label{sec:hyp}
+Results are reported against the six registered hypotheses (OSF \texttt{jycnr}); annotations mark where the implementation differed.
+
+\textbf{H1} (Grad-CAM produces smoother, coarser maps than Integrated Gradients and SmoothGrad): \emph{supported on blob count, not on mass}. Final-block Grad-CAM has $\approx$3.5 connected blobs and early-block Grad-CAM $\approx$3.8 (an average that includes empty maps), versus $\approx$21{,}000 for SmoothGrad and $\approx$36{,}000 for Integrated Gradients (Fig.~\ref{fig:resolution}). Top-5\% attribution mass goes the other way for the final block (0.64, against 0.21 for SmoothGrad and 0.42 for Integrated Gradients), so I rest the claim on blob count. No paired participant-level test was run, so H1 is judged descriptively (Section~\ref{sec:deviations}).
+
+\textbf{H2} (large anatomical regions are more likely to survive correction than small named structures such as the pons and corpus callosum): \emph{not tested as registered}. The pons and corpus callosum are not in the cortical Harvard--Oxford atlas used here, and the subcortical and cerebellar atlases planned for them were not added. Among cortical regions, the three that pass both nulls under the primary fill are the Precentral Gyrus (70{,}031 voxels), the Superior Parietal Lobule (23{,}450 voxels) and the Middle Frontal Gyrus (45{,}499 voxels), which is too few to compare large and small structures.
+
+\textbf{H3} (Integrated Gradients and SmoothGrad correlate more with each other than either does with final-block Grad-CAM): \emph{supported descriptively}. IG with SmoothGrad is 0.85, IG with M1 0.13 and SmoothGrad with M1 $-0.02$. The registration specified participant-level bootstrap intervals for this comparison, which I did not compute because region scores are aggregated over children (a deviation).
+
+\textbf{H4} (for at least one method, randomized-weight maps differ from trained-weight maps): \emph{supported}; most methods change substantially under weight randomization, with Integrated Gradients the clear exception ($r=0.92$).
+
+\textbf{H5} (a block-6 linear probe beats a block-2 probe, run here on the third block; Section~\ref{sec:deviations}): \emph{not supported}. On raw activations under the registered repeated cross-validation the third block reaches accuracy 0.697 and block~6 0.687, with no inferential test on that gap (Section~\ref{sec:example}). The exploratory pooled-feature profile favours block~6 over the third block in AUC, which depends on the pooling and does not change the verdict.
+
+\textbf{H6} (signal gate: age-group accuracy beats chance under a child-level label-permutation test; near chance would mean the explanations are not interpretable): \emph{supported}; the probe predicts the older-versus-younger median split with accuracy 0.707, one-sided permutation $p=0.001$ (1{,}000 child-level permutations), and the repeated-CV head reaches $0.659\pm0.092$.
+
+\subsection{Deviations and exploratory analyses}
+\label{sec:deviations}
+The following are departures from the registration or additions to it; the added analyses are exploratory:
+\begin{enumerate}[leftmargin=1.6em]
+\item A sensitivity null of 500 contiguous draws was added after the first run. The number of regions passing depends strongly on the choice of null model.
+\item The registered random regions are drawn from inside the cortical atlas, and null sampling for a region stops once it can no longer pass the correction (Section~\ref{sec:metrics}).
+\item BH correction is pooled over all 96 region-by-fill tests instead of applied per fill (the masking test has no method dimension, so the registered method-by-region family does not exist; the pooled family also contains the secondary zero-fill check). Applied per fill over 48 tests, the registered null flags 30 mean-fill and 36 zero-fill regions, and the sensitivity null flags the same three mean-fill regions and no zero-fill region.
+\item The random-order baseline and the method-to-masking correlation analysis, both added after the first run.
+\item Ridge regression of continuous age on the frozen final features, which does not predict held-out age ($R^2=-0.32$). Age is the proxy target here, not a confound.
+\item Faithfulness under three fills (mean and blur fills added after the first run), insertion bootstrap intervals, and the paired box-occlusion versus Guided Backprop test. The registration specifies no fill for deletion and insertion.
+\item The label-permutation test uses a single cross-validation split, not the registered repeated cross-validation. The registered paired tests for H1 and the registered bootstrap intervals for H3 were not run.
+\item Sex was considered as the first proxy and set aside after an early screen placed it near chance. On the final volumes a linear classifier on the frozen features decodes sex with cross-validated accuracy 0.61 (permutation $p=0.04$), weakly above chance and below the age-group probe, so age group remains the proxy. The subcortical and cerebellar atlases planned for the pons and corpus callosum were not added.
+\item The layer called ``block 2'' in the registration (H5 probe, and the early Grad-CAM layer of M2) was implemented as \texttt{conv\_2}, which is the third block because the code numbers blocks from zero. I report it as the third block.
+\item The repeated-CV depth profile of the linear probe (AUC and age regression over all six blocks, which bears on H5), and the mutual-information agreement check, all added after the first run.
+\item M9 was registered as 3D ReX; what was run is a single-pass box occlusion that does not perform ReX's causal search.
+\item Fine-tuning the SFCN, pre-specified as out of scope and not run.
+\end{enumerate}
+
+\subsection{Extending the original analysis}
+\label{sec:open}
+\begin{enumerate}[leftmargin=1.6em]
+\item \textbf{Finer explanation grid.} On this backbone, final-block Grad-CAM works on a $5\times6\times5$ grid that is coarser than many named structures. A finer grid is the first extension to pursue.
+\item \textbf{Multi-region testing.} A multi-region, FDR-controlled test was run where a single region was tested before. Under the primary fill, 31 regions pass the registered null and three of them also pass the contiguous null. This is a different test from the original white-matter-volume $t$-test, so I draw no comparison of effect direction or magnitude with \citet{das2024}.
+\item \textbf{Site and recruitment controls.} Model site and recruitment effects where scan-level site information is available. PAE scans are not public, so this remains untested here.
+\item \textbf{Age control.} In the original setting age is a covariate to control. Here it is the proxy target, so this is not tested.
+\item \textbf{One scan per child.} This study uses one scan per child with child-grouped cross-validation, so each child is one independent unit.
+\end{enumerate}
+
+\subsection{What this means in practice}
+Method choice materially changes the reported ``important regions.'' Three practices follow:
+for faithfulness, report deletion and insertion under more than one perturbation fill, since rankings change with the fill; for model-dependence, run a randomized-weight sanity check
+and treat failure as a warning that the map may reflect the input more than the model (most clearly here, Integrated Gradients); and for anatomical validity,
+never report a single method's regions without a corrected statistical test.
+
+\section{Limitations}
+\label{sec:limits}
+\textbf{Scope.} The study has one proxy task, one frozen backbone, one cortical atlas, 96 children and no PAE
+data. The proxy head is weak ($\approx$66\% cross-validated accuracy), and faithfulness and sanity verdicts are
+properties of the model being explained, so a stronger classifier could rank the methods differently. The sample
+size was fixed by data availability, with no a priori power calculation, so small region effects may be missed.
+All attributions and perturbation scores are in-sample: the head was trained on all 96 children and the maps
+explain the same children. Nothing here speaks to held-out scans, to alcohol exposure or FASD, or to the clinical
+regions of the original paper, which require the private PAE data.
+
+\textbf{Anatomy.} The adult Harvard--Oxford atlas reaches the preschool brains (ages 2.6--6.9\,y) through
+affine-only registration, so the region names in Table~\ref{tab:regions} and Appendix~\ref{app:regions} are
+approximate. Age-appropriate pediatric templates and nonlinear registration would sharpen them
+\citep{fonov2011} but would move the inputs away from those the frozen features were trained on. The
+adult-trained backbone is off-distribution for preschool brains in any case.
+
+\textbf{Methods not tested.} I measured agreement between methods but not the stability of any one method under
+input perturbations or random seeds. The sanity check uses one complete randomization, not the layer-by-layer
+cascade of \citet{adebayo2018}, which would show where in the backbone a method's dependence breaks down. The
+random-order baseline orders voxels at random, a weaker null than a sparsity-matched random map.
+
+\textbf{Region test.} The answer depends heavily on the null model: scattered random voxels make almost any solid
+region look important. Contiguous draws can be smaller than their region, and translated masks are not matched to it
+for tissue type or distance from the brain surface. The registered null has a $p$ floor of about 0.005 and the
+sensitivity null about 0.002, so survivors at the floor cannot be ranked. The sensitivity null was added after the
+first run. Method-to-masking correlations use the same 48 regions, so they inherit spatial autocorrelation.
+
+\section{Conclusion}
+On a frozen pretrained SFCN, nine explanation methods gave sharply different accounts of what
+the model uses. Faithfulness rankings depended on the perturbation fill and no method was consistently most faithful. Integrated Gradients clearly failed a basic
+sanity check, four other methods also exceeded the threshold, and the methods agreed only weakly. The region test depended on the null model; three regions passed both nulls under the primary fill, with small effects that did not carry over to zero fill. This rests on one frozen backbone, one head and one cohort, so the protocol is a template to reuse and test, not a settled procedure. The practical message for
+neuroimaging XAI is that attribution maps must be validated
+for faithfulness, model-dependence, and anatomical significance, before any of them is
+read as evidence about the brain.
+
+\section*{Acknowledgments}
+This work builds on \citet{das2024}, whose study motivated the present validation and whose
+frozen-SFCN transfer-learning design I reuse on public data; I thank those authors for
+clearly flagging their explainability step as preliminary, which is what this paper extends.
+I also thank \citet{reynolds2020} and the Calgary Preschool MRI study for releasing the
+control cohort under CC-BY 4.0, and \citet{peng2021} for the public SFCN brain-age weights.
+The author declares no affiliation with the original study and no competing interests.
+
+\section*{Reproducibility}
+\sloppy
+Data: public Calgary Preschool controls (OSF fork \texttt{5kz2p}, CC-BY 4.0). Code, the
+pre-specified plan, all figures, and the full per-region $p$-value log are in the project
+repository: \url{https://github.com/HoussemDs/brain-xai-faithfulness}. Results are in \texttt{results/} and the scripts that produced them are in \texttt{code/}.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\appendix
+\section{Supplementary preprocessing figures}
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.46\linewidth}
+\includegraphics[width=\linewidth]{01_cohort_age_group.png}
+\caption{Age-group split at the cohort median.}
+\label{fig:cohort}
+\end{subfigure}\hfill
+\begin{subfigure}{0.46\linewidth}
+\includegraphics[width=\linewidth]{05_qc_contact_sheet.png}
+\caption{QC contact sheet (all 96 scans).}
+\label{fig:qc}
+\end{subfigure}
+\caption{Cohort and quality control.}
+\end{figure}
+
+
+
+\section{Full region-masking results}
+\label{app:regions}
+Every Harvard--Oxford cortical region (48), both fills, both null models. Each table is ordered by its own zero-fill raw $p$,
+then by effect. Effect is the probability drop on masking (positive means the model
+depends on the region). BH-FDR is pooled over all 96 region-by-fill tests. The registered null uses 200 random
+same-size voxel sets inside the cortical atlas (smallest attainable $p\approx0.005$); the sensitivity null uses 500 contiguous translated
+regions (smallest $p\approx0.002$). A dagger marks a region whose sampling stopped early, so its $p$ and FDR $p$ are
+lower bounds above 0.05. Machine-readable versions:\\
+\texttt{results/region\_masking\_registered.csv}\\
+\texttt{results/region\_masking\_sensitivity.csv}.
+
+{\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{6.4cm}rrrrrr}
+\caption{Full region-masking results under the registered null (200 random voxel sets).}\label{tab:fullreg}\\
+\toprule
+& \multicolumn{3}{c}{Zero fill} & \multicolumn{3}{c}{Mean fill} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Region & Effect & Raw $p$ & FDR $p$ & Effect & Raw $p$ & FDR $p$ \\
+\midrule
+\endfirsthead
+\toprule
+& \multicolumn{3}{c}{Zero fill} & \multicolumn{3}{c}{Mean fill} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Region & Effect & Raw $p$ & FDR $p$ & Effect & Raw $p$ & FDR $p$ \\
+\midrule
+\endhead
+\midrule
+\multicolumn{7}{r}{\emph{continued on next page}}\\
+\endfoot
+\bottomrule
+\endlastfoot
+Lingual Gyrus & +0.298 & 0.005 & 0.009 & 0.000 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Subcallosal Cortex & +0.240 & 0.005 & 0.009 & +0.004 & 0.005 & 0.009 \\
+Cingulate Gyrus, posterior division & +0.224 & 0.005 & 0.009 & +0.003 & 0.005 & 0.009 \\
+Frontal Orbital Cortex & +0.201 & 0.005 & 0.009 & +0.007 & 0.005 & 0.009 \\
+Precuneous Cortex & +0.184 & 0.005 & 0.009 & +0.003 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Inferior Temporal Gyrus, temporooccipital part & +0.168 & 0.005 & 0.009 & +0.003 & 0.005 & 0.009 \\
+Middle Temporal Gyrus, posterior division & +0.158 & 0.005 & 0.009 & +0.003 & 0.005 & 0.009 \\
+Lateral Occipital Cortex, inferior division & +0.153 & 0.005 & 0.009 & +0.005 & 0.010 & 0.016 \\
+Temporal Pole & +0.143 & 0.005 & 0.009 & +0.016 & 0.005 & 0.009 \\
+Paracingulate Gyrus & +0.132 & 0.005 & 0.009 & +0.007 & 0.005 & 0.009 \\
+Planum Temporale & +0.107 & 0.005 & 0.009 & $-$0.001 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Cuneal Cortex & +0.104 & 0.005 & 0.009 & +0.002 & 0.005 & 0.009 \\
+Temporal Occipital Fusiform Cortex & +0.096 & 0.005 & 0.009 & $-$0.002 & 0.005 & 0.009 \\
+Frontal Operculum Cortex & +0.089 & 0.005 & 0.009 & 0.000 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Cingulate Gyrus, anterior division & +0.078 & 0.005 & 0.009 & +0.005 & 0.005 & 0.009 \\
+Parahippocampal Gyrus, anterior division & +0.076 & 0.005 & 0.009 & +0.001 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Parietal Operculum Cortex & +0.076 & 0.005 & 0.009 & +0.002 & 0.005 & 0.009 \\
+Inferior Frontal Gyrus, pars triangularis & +0.076 & 0.005 & 0.009 & +0.001 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Central Opercular Cortex & +0.070 & 0.005 & 0.009 & $-$0.002 & 0.030 & 0.043 \\
+Inferior Temporal Gyrus, posterior division & +0.065 & 0.005 & 0.009 & +0.002 & 0.015 & 0.022 \\
+Intracalcarine Cortex & +0.048 & 0.005 & 0.009 & 0.000 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Parahippocampal Gyrus, posterior division & +0.043 & 0.005 & 0.009 & $-$0.001 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Temporal Fusiform Cortex, posterior division & +0.039 & 0.005 & 0.009 & +0.002 & 0.005 & 0.009 \\
+Temporal Fusiform Cortex, anterior division & +0.037 & 0.005 & 0.009 & +0.006 & 0.005 & 0.009 \\
+Heschl's Gyrus (includes H1 and H2) & +0.035 & 0.005 & 0.009 & 0.000 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Inferior Frontal Gyrus, pars opercularis & +0.034 & 0.005 & 0.009 & +0.002 & 0.005 & 0.009 \\
+Planum Polare & +0.026 & 0.005 & 0.009 & +0.001 & 0.010 & 0.016 \\
+Middle Temporal Gyrus, anterior division & +0.021 & 0.005 & 0.009 & $-$0.001 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Supramarginal Gyrus, posterior division & +0.053 & 0.010 & 0.016 & $-$0.001 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Occipital Fusiform Gyrus & +0.041 & 0.010 & 0.016 & +0.003 & 0.005 & 0.009 \\
+Frontal Medial Cortex & +0.023 & 0.010 & 0.016 & +0.002 & 0.005 & 0.009 \\
+Supracalcarine Cortex & +0.007 & 0.010 & 0.016 & $-$0.001 & 0.035 & 0.050 \\
+Postcentral Gyrus & +0.246 & 0.015 & 0.022 & +0.025 & 0.005 & 0.009 \\
+Superior Temporal Gyrus, posterior division & +0.018 & 0.015 & 0.022 & $-$0.001 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Inferior Temporal Gyrus, anterior division & +0.014 & 0.015 & 0.022 & 0.000 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Superior Temporal Gyrus, anterior division & +0.014 & 0.015 & 0.022 & 0.000 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Juxtapositional Lobule Cortex (formerly Supplementary Motor Cortex) & +0.028 & 0.040 & 0.055 & +0.004 & 0.005 & 0.009 \\
+Precentral Gyrus & +0.212 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ & +0.094 & 0.005 & 0.009 \\
+Lateral Occipital Cortex, superior division & +0.061 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ & +0.016 & 0.015 & 0.022 \\
+Superior Frontal Gyrus & +0.059 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ & +0.006 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Frontal Pole & +0.056 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ & +0.016 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Superior Parietal Lobule & +0.053 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ & +0.033 & 0.005 & 0.009 \\
+Insular Cortex & +0.040 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ & +0.007 & 0.005 & 0.009 \\
+Middle Temporal Gyrus, temporooccipital part & +0.037 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ & 0.000 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ \\
+Angular Gyrus & +0.034 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ & +0.006 & 0.005 & 0.009 \\
+Occipital Pole & +0.029 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ & +0.011 & 0.005 & 0.009 \\
+Supramarginal Gyrus, anterior division & +0.029 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ & +0.002 & 0.005 & 0.009 \\
+Middle Frontal Gyrus & +0.019 & 0.055$^{\dagger}$ & 0.055$^{\dagger}$ & +0.029 & 0.005 & 0.009 \\
+\end{longtable}
+
+\vspace{1em}
+\begin{longtable}{>{\raggedright\arraybackslash}p{6.4cm}rrrrrr}
+\caption{Full region-masking results under the sensitivity null (500 contiguous draws).}\label{tab:fullsen}\\
+\toprule
+& \multicolumn{3}{c}{Zero fill} & \multicolumn{3}{c}{Mean fill} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Region & Effect & Raw $p$ & FDR $p$ & Effect & Raw $p$ & FDR $p$ \\
+\midrule
+\endfirsthead
+\toprule
+& \multicolumn{3}{c}{Zero fill} & \multicolumn{3}{c}{Mean fill} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Region & Effect & Raw $p$ & FDR $p$ & Effect & Raw $p$ & FDR $p$ \\
+\midrule
+\endhead
+\midrule
+\multicolumn{7}{r}{\emph{continued on next page}}\\
+\endfoot
+\bottomrule
+\endlastfoot
+Subcallosal Cortex & +0.240 & 0.002 & 0.048 & +0.004 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Lingual Gyrus & +0.298 & 0.006 & 0.052 & 0.000 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Planum Temporale & +0.107 & 0.012 & 0.052 & $-$0.001 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Frontal Operculum Cortex & +0.089 & 0.012 & 0.052 & 0.000 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Paracingulate Gyrus & +0.132 & 0.020 & 0.052 & +0.007 & 0.014 & 0.052 \\
+Inferior Temporal Gyrus, temporooccipital part & +0.168 & 0.022 & 0.052 & +0.003 & 0.008 & 0.052 \\
+Cingulate Gyrus, posterior division & +0.224 & 0.030 & 0.052 & +0.003 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Middle Temporal Gyrus, posterior division & +0.158 & 0.032 & 0.052 & +0.003 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Frontal Orbital Cortex & +0.201 & 0.036 & 0.052 & +0.007 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Parietal Operculum Cortex & +0.076 & 0.044 & 0.052 & +0.002 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Cuneal Cortex & +0.104 & 0.048 & 0.052 & +0.002 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Postcentral Gyrus & +0.246 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.025 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Precentral Gyrus & +0.212 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.094 & 0.002 & 0.048 \\
+Precuneous Cortex & +0.184 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.003 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Lateral Occipital Cortex, inferior division & +0.153 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.005 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Temporal Pole & +0.143 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.016 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Temporal Occipital Fusiform Cortex & +0.096 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & $-$0.002 & 0.048 & 0.052 \\
+Cingulate Gyrus, anterior division & +0.078 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.005 & 0.040 & 0.052 \\
+Parahippocampal Gyrus, anterior division & +0.076 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.001 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Inferior Frontal Gyrus, pars triangularis & +0.076 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.001 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Central Opercular Cortex & +0.070 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & $-$0.002 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Inferior Temporal Gyrus, posterior division & +0.065 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.002 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Lateral Occipital Cortex, superior division & +0.061 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.016 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Superior Frontal Gyrus & +0.059 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.006 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Frontal Pole & +0.056 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.016 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Supramarginal Gyrus, posterior division & +0.053 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & $-$0.001 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Superior Parietal Lobule & +0.053 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.033 & 0.002 & 0.048 \\
+Intracalcarine Cortex & +0.048 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & 0.000 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Parahippocampal Gyrus, posterior division & +0.043 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & $-$0.001 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Occipital Fusiform Gyrus & +0.041 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.003 & 0.036 & 0.052 \\
+Insular Cortex & +0.040 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.007 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Temporal Fusiform Cortex, posterior division & +0.039 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.002 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Temporal Fusiform Cortex, anterior division & +0.037 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.006 & 0.012 & 0.052 \\
+Middle Temporal Gyrus, temporooccipital part & +0.037 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & 0.000 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Heschl's Gyrus (includes H1 and H2) & +0.035 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & 0.000 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Angular Gyrus & +0.034 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.006 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Inferior Frontal Gyrus, pars opercularis & +0.034 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.002 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Occipital Pole & +0.029 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.011 & 0.022 & 0.052 \\
+Supramarginal Gyrus, anterior division & +0.029 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.002 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Juxtapositional Lobule Cortex (formerly Supplementary Motor Cortex) & +0.028 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.004 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Planum Polare & +0.026 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.001 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Frontal Medial Cortex & +0.023 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.002 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Middle Temporal Gyrus, anterior division & +0.021 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & $-$0.001 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Middle Frontal Gyrus & +0.019 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & +0.029 & 0.002 & 0.048 \\
+Superior Temporal Gyrus, posterior division & +0.018 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & $-$0.001 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Inferior Temporal Gyrus, anterior division & +0.014 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & 0.000 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Superior Temporal Gyrus, anterior division & +0.014 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & 0.000 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+Supracalcarine Cortex & +0.007 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ & $-$0.001 & 0.052$^{\dagger}$ & 0.052$^{\dagger}$ \\
+\end{longtable}
+
+}
+
+
+\section{Faithfulness under three fills, with confidence intervals}
+\label{app:fills}
+95\% bootstrap intervals by child (10{,}000 resamples). Paired insertion difference, M9 minus Guided Backprop,
+per fill: zero fill $+0.161$ [$+0.058$, $+0.264$];
+mean fill $+0.002$ [$-0.002$, $+0.008$];
+blur fill $-0.375$ [$-0.430$, $-0.320$].
+Under mean fill, insertion AUC is about 0.50 for every method and is uninformative.
+Machine-readable: \texttt{results/faithfulness\_ci\_by\_fill.csv}.
+
+\begin{table}[H]
+\centering
+\caption{Deletion and insertion AUC with 95\% bootstrap CIs by child, per fill.}
+\label{tab:fillsci}
+\small
+\begin{tabular}{llcc}
+\toprule
+Fill & Method & Deletion AUC [95\% CI] & Insertion AUC [95\% CI] \\
+\midrule
+Zero & M1 Grad-CAM (final) & 0.617 [0.551, 0.683] & 0.325 [0.298, 0.354] \\
+Zero & M2 Grad-CAM (early) & 0.871 [0.844, 0.896] & 0.482 [0.471, 0.493] \\
+Zero & M3 Saliency & 0.576 [0.539, 0.615] & 0.482 [0.402, 0.560] \\
+Zero & M4 Integrated Gradients & 0.535 [0.487, 0.583] & 0.523 [0.478, 0.566] \\
+Zero & M5 SmoothGrad & 0.555 [0.524, 0.585] & 0.475 [0.426, 0.523] \\
+Zero & M6 VarGrad & 0.549 [0.514, 0.584] & 0.452 [0.401, 0.503] \\
+Zero & M7 LRP & 0.620 [0.579, 0.660] & 0.468 [0.430, 0.507] \\
+Zero & M8 Guided Backprop & 0.625 [0.563, 0.687] & 0.541 [0.472, 0.610] \\
+Zero & M9 box occlusion & 0.239 [0.198, 0.283] & 0.702 [0.657, 0.747] \\
+Zero & Random order & 0.624 [0.560, 0.686] & 0.500 [0.405, 0.586] \\
+\midrule
+Mean & M1 Grad-CAM (final) & 0.562 [0.477, 0.644] & 0.500 [0.396, 0.594] \\
+Mean & M2 Grad-CAM (early) & 0.837 [0.798, 0.873] & 0.500 [0.396, 0.594] \\
+Mean & M3 Saliency & 0.607 [0.523, 0.688] & 0.500 [0.396, 0.594] \\
+Mean & M4 Integrated Gradients & 0.606 [0.523, 0.688] & 0.500 [0.396, 0.594] \\
+Mean & M5 SmoothGrad & 0.562 [0.474, 0.648] & 0.500 [0.396, 0.594] \\
+Mean & M6 VarGrad & 0.582 [0.498, 0.666] & 0.500 [0.396, 0.594] \\
+Mean & M7 LRP & 0.757 [0.715, 0.798] & 0.502 [0.401, 0.597] \\
+Mean & M8 Guided Backprop & 0.642 [0.569, 0.715] & 0.500 [0.396, 0.594] \\
+Mean & M9 box occlusion & 0.591 [0.514, 0.667] & 0.502 [0.403, 0.600] \\
+Mean & Random order & 0.636 [0.568, 0.702] & 0.500 [0.396, 0.594] \\
+\midrule
+Blur & M1 Grad-CAM (final) & 0.890 [0.857, 0.921] & 0.499 [0.408, 0.590] \\
+Blur & M2 Grad-CAM (early) & 0.908 [0.886, 0.928] & 0.505 [0.405, 0.600] \\
+Blur & M3 Saliency & 0.718 [0.648, 0.783] & 0.717 [0.650, 0.780] \\
+Blur & M4 Integrated Gradients & 0.794 [0.739, 0.846] & 0.594 [0.509, 0.678] \\
+Blur & M5 SmoothGrad & 0.722 [0.656, 0.785] & 0.690 [0.621, 0.757] \\
+Blur & M6 VarGrad & 0.740 [0.676, 0.802] & 0.656 [0.580, 0.730] \\
+Blur & M7 LRP & 0.762 [0.703, 0.817] & 0.651 [0.574, 0.724] \\
+Blur & M8 Guided Backprop & 0.630 [0.554, 0.705] & 0.917 [0.895, 0.935] \\
+Blur & M9 box occlusion & 0.776 [0.715, 0.832] & 0.541 [0.473, 0.611] \\
+Blur & Random order & 0.913 [0.887, 0.937] & 0.547 [0.453, 0.640] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Cross-method agreement matrix}
+\label{app:agree}
+Pairwise region-level Spearman correlation between the nine methods (48 regions; each cell is the correlation between
+two methods' region-score vectors). Values are as reported in the agreement analysis, to two decimals.
+The mean over the 36 off-diagonal pairs (upper triangle) is 0.31.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Pairwise cross-method agreement (Spearman, region level).}
+\label{tab:agree}
+\begin{tabular}{l*{9}{r}}
+\toprule
+& M1 & M2 & M3 & M4 & M5 & M6 & M7 & M8 & M9 \\
+\midrule
+M1 & 1.00 & -0.72 & +0.10 & +0.13 & -0.02 & -0.01 & +0.31 & +0.22 & +0.56 \\
+M2 & -0.72 & 1.00 & -0.36 & -0.33 & -0.25 & -0.28 & -0.34 & -0.16 & -0.69 \\
+M3 & +0.10 & -0.36 & 1.00 & +0.86 & +0.94 & +0.92 & +0.64 & +0.63 & +0.54 \\
+M4 & +0.13 & -0.33 & +0.86 & 1.00 & +0.85 & +0.83 & +0.54 & +0.62 & +0.58 \\
+M5 & -0.02 & -0.25 & +0.94 & +0.85 & 1.00 & +0.99 & +0.54 & +0.49 & +0.39 \\
+M6 & -0.01 & -0.28 & +0.92 & +0.83 & +0.99 & 1.00 & +0.52 & +0.45 & +0.39 \\
+M7 & +0.31 & -0.34 & +0.64 & +0.54 & +0.54 & +0.52 & 1.00 & +0.59 & +0.40 \\
+M8 & +0.22 & -0.16 & +0.63 & +0.62 & +0.49 & +0.45 & +0.59 & 1.00 & +0.45 \\
+M9 & +0.56 & -0.69 & +0.54 & +0.58 & +0.39 & +0.39 & +0.40 & +0.45 & 1.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}

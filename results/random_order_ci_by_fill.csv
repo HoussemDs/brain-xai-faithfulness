@@ -1,0 +1,4 @@
+fill,deletion_auc,del_ci_lo,del_ci_hi,insertion_auc,ins_ci_lo,ins_ci_hi
+zero,0.624,0.56,0.686,0.5,0.405,0.586
+mean,0.636,0.568,0.702,0.5,0.396,0.594
+blur,0.913,0.887,0.937,0.547,0.453,0.64

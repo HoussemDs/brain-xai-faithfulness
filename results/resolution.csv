@@ -1,0 +1,10 @@
+method,top5_mass,blobs
+M2_gradcam_early,0.078,3.812
+M5_smoothgrad,0.207,20636.312
+M3_saliency,0.312,41552.573
+M7_lrp,0.344,10634.76
+M6_vargrad,0.407,24531.156
+M4_integrated_gradients,0.421,36067.198
+M9_rex_exploratory,0.436,3.156
+M8_guided_backprop,0.58,13160.458
+M1_gradcam_final,0.64,3.521
