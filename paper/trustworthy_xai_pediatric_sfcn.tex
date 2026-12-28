@@ -626,6 +626,7 @@ The following are departures from the registration or additions to it; the added
 \item The layer called ``block 2'' in the registration (H5 probe, and the early Grad-CAM layer of M2) was implemented as \texttt{conv\_2}, which is the third block because the code numbers blocks from zero. I report it as the third block.
 \item The repeated-CV depth profile of the linear probe (AUC and age regression over all six blocks, which bears on H5), and the mutual-information agreement check, all added after the first run.
 \item M9 was registered as 3D ReX; what was run is a single-pass box occlusion that does not perform ReX's causal search.
+\item The registration names the same test scans for all methods. The attributions and perturbation scores were computed on all 96 children, whose labels the head was also trained on, so they are not held-out test results.
 \item Fine-tuning the SFCN, pre-specified as out of scope and not run.
 \end{enumerate}
 

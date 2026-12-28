@@ -151,6 +151,7 @@ and exploratory analyses").
 | A13 | Subcortical and cerebellar Harvard-Oxford atlases added for pons, brainstem and cerebellum (D5) | Not added; only the cortical atlas was used, so pons and corpus callosum were not tested | Not run |
 | A14 | M9 is 3D ReX (section 6, D10) | Single-pass box occlusion on the 5x6x5 grid; ReX's causal search is not run | Implementation is a simplification inspired by ReX |
 | A15 | Not registered | Post-hoc CPU checks: training-scan accuracy, mean-fill behaviour, per-child intervals for four regions, Grad-CAM at other blocks and empty maps (`code/posthoc_checks.py`, `code/gradcam_depth.py`). Added December 2026 | To explain results seen after the main runs |
+| A16 | Same test scans for all methods (section 6) | All 96 scans were explained by a head trained on all 96, so none is a held-out test scan | Noted after the runs |
 
 Results of all of these analyses are reported in the paper.
 
