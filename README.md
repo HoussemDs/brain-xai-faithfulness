@@ -86,6 +86,7 @@ when the whole network is reinitialized, so its map is input-driven.*
 | `code/fetch_osf_scans.py`, `fetch_extra_scans.py` | Two-pass cohort loader (handles the ID-hyphenation mismatch) |
 | `code/posthoc_checks.py`, `code/gradcam_depth.py` | Post-hoc checks run on CPU (training accuracy, mean fill, region intervals, Grad-CAM by block) |
 | `code/make_result_figures.py` | Draws the result figures from `results/` |
+| other files in `code/` | Layer probes, resolution, mutual-information agreement and preprocessing figures |
 | `results/` | Result tables, REPORT, figures |
 
 Not committed (`.gitignore`): `full_ds/`, `upload/`, `prep_output/`, `weights/`, archives.

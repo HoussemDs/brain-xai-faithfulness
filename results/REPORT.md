@@ -5,9 +5,9 @@ prenatal alcohol exposure in pediatric brain MRI* (Front. Comput. Neurosci. 18:1
 doi:10.3389/fncom.2024.1434421). Preregistered protocol: [OSF (jycnr)](https://osf.io/jycnr) and
 [prenatal_xai_plan.md](../docs/prenatal_xai_plan.md) (post-run changes are listed in its section 9).
 
-All results below are computed from the full cohort of 96 children. Raw per-method attribution
-volumes are in `explanations/` of the Kaggle run output (not committed). The statistics and tables here
-come from the committed `results/` artifacts.
+All results below are computed from the full cohort of 96 children. The full attribution volumes were not
+saved; the statistics and tables here come from the committed `results/` artifacts. All attribution maps and
+scores are computed on scans the classifier head was trained on.
 
 ## Headline
 
@@ -53,8 +53,7 @@ flagged as preliminary (a single Grad-CAM, one region tested). It does not re-ex
 - **Preprocessing.** ANTs N4 bias correction, antspynet brain extraction, affine registration to
   1 mm MNI152 (brain-stripped template), cropped to 160 x 192 x 160, the space the SFCN was pretrained in. All 96
   were inspected in axial and mid-sagittal views; some show ringing or motion artifacts and were kept. Deviations
-  from the paper (extractor, MNI vs pediatric atlas) are stated in [`../README.md`](../README.md) and plan
-  decisions D3/D4.
+  from the paper (extractor, MNI vs pediatric atlas) are stated in plan decisions D3/D4.
 - **Model.** Original SFCN (Peng et al. 2021), frozen six-block feature extractor. A 512-unit
   age-group head (2-logit softmax) replaces the paper's alcohol-exposure head (D12).
 
@@ -136,7 +135,7 @@ A method passes if |r| < 0.3 (a threshold fixed in the analysis code, not a regi
 the rest). The check is a single random draw with complete randomization. The cascading variant of Adebayo et al.
 (2018) was not run.
 
-Post-hoc (`code/posthoc_checks.py`): with random weights drawn on a CPU instead of the GPU (same seed), M2 gives r = 0.04 on only 18 scans, which would pass, so its verdict is not stable. M2 one block deeper (conv_3): deletion 0.738 / 0.707 / 0.869 and insertion 0.576 / 0.500 / 0.534 (zero / mean / blur), sanity r = -0.08 on 48 scans. The head classifies all 96 of its training scans correctly. Every scan's mean fill is 1.0, which the model reads as the younger class, so mean-fill insertion is uninformative. Per-child 95% intervals for the four candidate regions are in `region_candidate_ci.csv`; all exclude zero.
+Post-hoc (`code/posthoc_checks.py`): with random weights drawn on a CPU instead of the GPU (same seed), M2 gives r = 0.04 on only 18 scans, which would pass, so its verdict is not stable. M2 one block deeper (conv_3): deletion 0.738 / 0.707 / 0.869 and insertion 0.576 / 0.500 / 0.534 (zero / mean / blur), sanity r = -0.08 on 48 scans. The head classifies all 96 of its training scans correctly. Every scan's mean fill is 1.0, which the model reads as the younger class, so mean-fill insertion is uninformative. Per-child 95% intervals for the four candidate regions are in `region_candidate_ci.csv`; all exclude zero. M2's blank maps follow the age group: in a post-hoc recomputation of 31 scans, the map was empty for all 20 younger children and none of the 11 older ones (`gradcam_empty_maps.csv`).
 
 ![Randomized-weight sanity check](figures/09_sanity.png)
 
@@ -230,7 +229,7 @@ Registered hypotheses (OSF jycnr) are H1-H6 above. Not registered, reported as e
 random-order baseline; the method-to-masking correlation analysis; the Ridge regression on continuous age (R2 = -0.32);
 fine-tuning the SFCN (pre-specified out of scope, not run).
 
-## 12. The five open questions about the original analysis
+## 12. The six open questions about the original analysis
 
 From plan section 2, each marked against what this public-data study can show:
 
@@ -244,6 +243,8 @@ From plan section 2, each marked against what this public-data study can show:
 5. **Possible child-level leakage from repeated scans.** *Addressed by design.* This study uses one scan
    per child and child-grouped CV. The public T1 sheet lists 279 scans for these 96 children (repeat visits),
    which is why the analysis is at the child level (README, plan section 3).
+6. **The sample (279 controls) does not match the labelled public data.** *Explained.* The labelled public
+   release has 279 T1 scans from 96 unique children (plan section 3).
 
 ## 13. Limitations and scope
 
@@ -253,7 +254,10 @@ From plan section 2, each marked against what this public-data study can show:
 - The random-order baseline is a random voxel ordering, which is a weaker null than a sparsity-matched
   random map.
 - Method-to-masking correlations use the same 48 regions and inherit their spatial autocorrelation.
-- At n = 96 the study is powered for medium-to-large region effects; small effects may be inconclusive.
+- The sample was fixed by data availability, with no a priori power calculation; small effects may be missed.
+- All maps and scores are computed on training scans, so method rankings could differ on unseen scans.
+- The sanity check uses one random-weight draw, so the close verdicts (M2, M5, M8) are provisional.
+- An adult atlas is applied to preschool brains after affine registration only, so region names are approximate.
 - **This validates an explanation protocol on an age-group proxy in public controls.** It says nothing
   about alcohol exposure, FASD, or the paper's clinical regions. The deliverable is the method verdict:
   report faithfulness under more than one fill, treat Integrated Gradients with caution on this model, and
@@ -261,6 +265,7 @@ From plan section 2, each marked against what this public-data study can show:
 
 ## 14. Next steps
 
-Optional fine-tuning (H7). PAE-data access via collaboration would be required to extend any of this to
+Cross-fitted attribution (each scan explained by a head trained without that child) and repeated random-weight
+draws. Optional fine-tuning (H7). PAE-data access via collaboration would be required to extend any of this to
 the clinical question. A larger region null (N_NULL = 1,000) would need split Kaggle runs, because one
 kernel is capped at 12 hours.

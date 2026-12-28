@@ -119,7 +119,7 @@ Same test scans and trained SFCN for all. The registered text names `code/run_al
 | D1 | Cohort: all 96 children on the fork with a demographic label (age, sex) and a usable T1, one scan each. Loaded in two passes (section 3); the second pass (`code/fetch_extra_scans.py`) recovers the 11 children whose T1-sheet IDs use different hyphenation. Cohort finalized at 96 after data QC and before any attribution or classifier run | Decided: 96 |
 | D2 | Data source: OSF fork `5kz2p` (`axz5r` is empty) | Done |
 | D3 | Skull stripping: antspynet brain extraction instead of the paper's FSL-BET + SynthStrip. antspynet is a modern deep-learning extractor of comparable robustness, kept in one Python toolchain (BET alone was a concern on pediatric heads). Bias correction is N4 in both (paper: N4 via SimpleITK; here: N4 via ANTs), so N4 is not a deviation. QC'd on all 96 scans; deviation stated in the write-up | Done |
-| D4 | Registration: affine (linear, FLIRT-equivalent) to 1 mm MNI152, crop to central 160 x 192 x 160. The paper registered to a pediatric atlas; MNI152 is chosen instead because the frozen SFCN was pretrained on UK Biobank T1 linearly registered to 1 mm MNI152 and cropped to 160 x 192 x 160 (Peng/Gong et al. 2021), so inputs stay in the model's native space and the frozen features remain valid. Trade-off: affine of preschool brains to an adult template adds some warping (see the bimodal mask fraction in results/preprocessing.md) | Done |
+| D4 | Registration: affine (linear, FLIRT-equivalent) to 1 mm MNI152, crop to central 160 x 192 x 160. The paper registered to a pediatric atlas; MNI152 is chosen instead because the frozen SFCN was pretrained on UK Biobank T1 linearly registered to 1 mm MNI152 and cropped to 160 x 192 x 160 (Peng/Gong et al. 2021), so inputs stay in the model's native space and the frozen features remain valid. Trade-off: affine of preschool brains to an adult template adds some warping | Done |
 | D5 | Region atlas: Harvard-Oxford cortical (MNI152 1 mm, already in prep_output/nilearn_data), cropped to 160 x 192 x 160 to match the volumes. Subcortical and cerebellar Harvard-Oxford atlases are added at the region test for pons/brainstem and cerebellum | Decided |
 | D6 | Masking: mean intensity, zero as a check | Done |
 | D7 | LRP rule: EpsilonPlusFlat | Done |
@@ -132,7 +132,7 @@ Same test scans and trained SFCN for all. The registered text names `code/run_al
 Open items before the first attribution run: none for the data.
 ## 9. Amendments after the first run (exploratory)
 
-The sections above are the registered protocol and are left unchanged. The changes below were made
+The sections above follow the registered protocol, with later status notes added (for example in sections 3, 4, 6 and 8); the frozen version is the OSF registration. The changes below were made
 after the first full run and are reported as exploratory deviations in the paper (Section "Deviations
 and exploratory analyses").
 
@@ -143,11 +143,14 @@ and exploratory analyses").
 | A3 | Not registered | Random-order baseline for deletion/insertion AUC | The 0.5 chance value assumed in the first draft was not measured |
 | A4 | Not registered | Method-to-masking Spearman (48 regions), permutation p | Tests whether any method's regions track the model's masking dependence |
 | A5 | Insertion CI and paired test not registered | Insertion bootstrap CI by child; paired ReX minus Guided Backprop bootstrap | Insertion was reported as a mean only; the claim needed a test |
+| A6 | Classifier permutation test (1,000) run in every run | Skipped in the masking runs (N_PERM_ACC = 0) | Compute budget; the permutation result is taken from the original run |
 | A7 | H5 compares block 6 with block 2 | Block 2 was implemented as `feature_extractor.conv_2`, which is the third block (the code numbers blocks from zero). The same layer is the early Grad-CAM layer of M2 | Naming slip found after the first run; reported openly in the paper |
 | A8 | Probe comparison under the same repeated-CV framework as the classifier | First run used one CV split. Repeated 10x5-fold child-grouped CV, ROC AUC and ridge age regression added for all six blocks, run on Kaggle CPU (`code/layer_probe_metrics.py`) | Single-split accuracy is too coarse at n = 96 (one child is 0.0104) |
 | A9 | Not registered | Mutual-information agreement check, and outside-brain attribution share per method | Spearman may miss non-monotonic agreement; Grad-CAM maps looked border-heavy |
-| A6 | Classifier permutation test (1,000) run in every run | Skipped in the masking runs (N_PERM_ACC = 0) | Compute budget; the permutation result is taken from the original run |
 | A12 | 200 random same-size regions; number of scans per null value not specified | Every observed and null value is the mean over all 96 scans; random voxel sets are drawn inside the cortical atlas; null sampling for a region stops once its final p is certain to exceed 0.05 (no BH decision changes). Added 2026-12-27 | A null value must be computed on the same scans as the observed effect |
+| A13 | Subcortical and cerebellar Harvard-Oxford atlases added for pons, brainstem and cerebellum (D5) | Not added; only the cortical atlas was used, so pons and corpus callosum were not tested | Not run |
+| A14 | M9 is 3D ReX (section 6, D10) | Single-pass box occlusion on the 5x6x5 grid; ReX's causal search is not run | Implementation is a simplification inspired by ReX |
+| A15 | Not registered | Post-hoc CPU checks: training-scan accuracy, mean-fill behaviour, per-child intervals for four regions, Grad-CAM at other blocks and empty maps (`code/posthoc_checks.py`, `code/gradcam_depth.py`). Added December 2026 | To explain results seen after the main runs |
 
 Results of all of these analyses are reported in the paper.
 
