@@ -28,7 +28,7 @@ CFG = dict(
     MASK_FILLS={"mean": None, "zero": 0.0},   # zero fill checks for mask artifacts
 
     # --- CV / head ---
-    N_FOLDS=5, N_REPEATS=10, N_PERM_ACC=0,    # skip ~1.3h probe-permutation; p=0.01 already in main run
+    N_FOLDS=5, N_REPEATS=10, N_PERM_ACC=0,    # skip ~1.3h probe-permutation; computed by kaggle_features.py
     HEAD_EPOCHS=100, HEAD_LR=1e-3,
     SMOKE_MAX_REGIONS=6,
     REGION_HALF=None,            # None=all regions | 0=first half | 1=second half (split runs)

@@ -36,8 +36,8 @@ def fig_cohort():
     older = ages > med  # proxy task: age dichotomized at the cohort median (older = 1)
     fig, ax = plt.subplots(1, 2, figsize=(9, 3.5))
     bins = np.histogram_bin_edges(ages, bins=22)  # shared, so bar heights compare
-    ax[0].hist(ages[~older], bins=bins, alpha=0.7, label="younger (0)")
-    ax[0].hist(ages[older], bins=bins, alpha=0.7, label="older (1)")
+    ax[0].hist([ages[~older], ages[older]], bins=bins, stacked=True, label=["younger (0)", "older (1)"])
+    ax[0].set_title("age distribution")
     ax[0].axvline(med, color="k", ls=":", label=f"median {med:.2f} y")
     ax[0].set_xlabel("age (years)")
     ax[0].set_ylabel("children")

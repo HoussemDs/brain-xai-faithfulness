@@ -6,8 +6,8 @@ doi:10.3389/fncom.2024.1434421). Preregistered protocol: [OSF (jycnr)](https://o
 [prenatal_xai_plan.md](../docs/prenatal_xai_plan.md) (post-run changes are listed in its section 9).
 
 All results below are computed from the full cohort of 96 children. Raw per-method attribution
-volumes are in `explanations/` of the Kaggle run output (not committed). Every statistic, table and
-figure here is reproduced from the committed `results/` artifacts.
+volumes are in `explanations/` of the Kaggle run output (not committed). The statistics and tables here
+come from the committed `results/` artifacts.
 
 ## Headline
 
@@ -104,6 +104,10 @@ Zero fill:
 
 ![Faithfulness: deletion and insertion AUC](figures/08_faithfulness.png)
 
+Per-scan spread:
+
+![Deletion AUC of every scan](figures/16_per_scan.png)
+
 ### Three-fill check (added after the first run)
 
 Under mean-intensity fill, insertion AUC is about 0.50 for every method and so is uninformative; deletion is lowest
@@ -128,9 +132,11 @@ is driven by the input and would look the same for an untrained network.
 | M7 LRP | 0.388 | FAIL |
 | **M4 Integrated Gradients** | **0.925** | **FAIL (input-driven)** |
 
-A method passes if |r| < 0.3 (a pre-specified heuristic). M2 has a score for only 47 of 96 children (blank maps for
+A method passes if |r| < 0.3 (a threshold fixed in the analysis code, not a registered one). M2 has a score for only 47 of 96 children (blank maps for
 the rest). The check is a single random draw with complete randomization. The cascading variant of Adebayo et al.
 (2018) was not run.
+
+Post-hoc (`code/posthoc_checks.py`): with random weights drawn on a CPU instead of the GPU (same seed), M2 gives r = 0.04 on only 18 scans, which would pass, so its verdict is not stable. M2 one block deeper (conv_3): deletion 0.738 / 0.707 / 0.869 and insertion 0.576 / 0.500 / 0.534 (zero / mean / blur), sanity r = -0.08 on 48 scans. The head classifies all 96 of its training scans correctly. Every scan's mean fill is 1.0, which the model reads as the younger class, so mean-fill insertion is uninformative. Per-child 95% intervals for the four candidate regions are in `region_candidate_ci.csv`; all exclude zero.
 
 ![Randomized-weight sanity check](figures/09_sanity.png)
 
@@ -171,11 +177,13 @@ contiguous translated regions. Sampling for a region stops once it can no longer
 Under the registered null 31 regions pass with mean fill and 36 with zero fill, but 24 of the 31 change the
 probability by less than 0.01: scattered voxels barely move the output, so this null is easy to pass. The three
 mean-fill regions that also pass the contiguous null are candidates only. Their effects are small, their q-values sit
-just under 0.05, and none passes under zero fill. No claim is made about anatomy in preschool children.
+just under 0.05, and none of the three passes under zero fill. No claim is made about anatomy in preschool children.
 Method-to-masking correlations (zero fill) reach at most 0.33 (final-block Grad-CAM, p = 0.02, not significant after
 correction over nine methods).
 
 ![Region masking under both nulls](figures/10_region_nulls.png)
+
+![Masking effects on the brain](figures/17_region_brain.png)
 
 ## 9. Layer probes (H5)
 

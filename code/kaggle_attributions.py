@@ -29,7 +29,7 @@ CFG = dict(
     NULL_SCANS=4,                             # scans subsampled per random null region
 
     # --- CV / head ---
-    N_FOLDS=5, N_REPEATS=10, N_PERM_ACC=0,    # skip ~1.3h probe-permutation; p=0.01 already in main run
+    N_FOLDS=5, N_REPEATS=10, N_PERM_ACC=0,    # skip ~1.3h probe-permutation; computed by kaggle_features.py
     HEAD_EPOCHS=100, HEAD_LR=1e-3,
     SMOKE_MAX_REGIONS=6,
     REGION_HALF=None,            # None=all regions | 0=first half | 1=second half (split runs)
@@ -381,7 +381,7 @@ print("saved age head | CV acc", round(clf_metrics["acc"], 4), "| probe acc", ro
 from scipy.stats import spearmanr
 from scipy.ndimage import gaussian_filter
 
-BLUR_SIGMA = 4.0          # voxels on the 1 mm grid; pre-registered (plan section 10, A7)
+BLUR_SIGMA = 4.0          # voxels on the 1 mm grid; exploratory (plan section 10, A10)
 FAITH_FILLS = ["zero", "mean", "blur"]
 
 def fill_for(name, x):
@@ -559,7 +559,7 @@ c = ["#55A868" if abs(v) < 0.3 else "#C44E52" for v in sanity_tbl["spearman_trai
 ax.barh([m.split("_", 1)[0] for m in sanity_tbl["method"]],
         sanity_tbl["spearman_trained_vs_random"], color=c)
 ax.axvline(0.3, color="k", ls=":"); ax.axvline(-0.3, color="k", ls=":")
-ax.set_xlabel("Spearman(trained, random) — |r|<0.3 passes"); ax.set_title("Sanity check (H4)")
+ax.set_xlabel("Spearman(trained, random) — |r|<0.3 passes")
 ax.invert_yaxis(); fig.tight_layout()
 fig.savefig(DIRS["results"] / "sanity.png", bbox_inches="tight"); plt.show()
 

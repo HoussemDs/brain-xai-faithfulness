@@ -50,4 +50,4 @@ Feature values from the frozen SFCN for all 96 scans, and the vector norm per sc
 
 ## Regenerating the figures
 
-`python code/make_prep_figures.py <preproc dir> <features dir>` reads `data/manifest.csv`, the raw scans in `full_ds/scans/` and the preprocessed volumes, and writes PNGs to `results/figures/`. The QC contact sheet (`05`) is written by the preprocessing script.
+`python code/make_prep_figures.py <preproc dir> <features dir>` reads `data/manifest.csv`, the raw scans in `full_ds/scans/` and the preprocessed volumes, and writes PNGs to `results/figures/`. The QC contact sheet (`05`) is drawn by `python code/make_fig_qc_sheet.py <preproc dir> <png>`.

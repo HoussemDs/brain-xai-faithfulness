@@ -21,8 +21,11 @@ explanation methods on the exact backbone, on data anyone can download.
 
 ---
 
-![Nine attribution methods on one scan](results/figures/15_methods_example.png)
-*The same scan and mid-sagittal slice, nine methods. **Early-block Grad-CAM (M2) is empty for this scan after its ReLU.***
+![The nine methods at a glance](results/figures/00_scorecard.png)
+*Green: better than random order, or passed the sanity check. Red: the opposite. Faint: not clearly different from random.*
+
+![Attribution maps of the nine methods on one scan](results/figures/15_methods_example.png)
+*The same scan and mid-sagittal slice, nine methods. Early-block Grad-CAM (M2) is empty for this scan after its ReLU.*
 
 ## Key results — the method verdict
 
@@ -32,7 +35,10 @@ explanation methods on the exact backbone, on data anyone can download.
 | **Model-driven, not input-driven?** | 4 of 9 pass a randomized-weight sanity check, 5 fail; **Integrated Gradients** fails clearly (Spearman **r = 0.92** between trained and random model). |
 | **Consistent across methods?** | Weak: mean pairwise region-level Spearman **0.31**; the two Grad-CAM variants are anti-correlated. |
 | **Deeper layer more informative?** (H5) | **Not supported.** Raw linear probe on the third block: accuracy 0.697, ROC AUC 0.761; on block 6: 0.687, 0.745. |
-| **Anatomically valid?** | **Limited.** Precentral Gyrus, Superior Parietal Lobule and Middle Frontal Gyrus pass both the registered and a stricter contiguous null under the primary mean fill, but effects are small (0.03 to 0.09) and none passes under zero fill. |
+| **Anatomically valid?** | **Limited.** Precentral Gyrus, Superior Parietal Lobule and Middle Frontal Gyrus pass both the registered and a stricter contiguous null under the primary mean fill, but effects are small (0.03 to 0.09) and none of the three passes under zero fill. |
+
+![Masking effect of each cortical region, painted onto the brain](results/figures/17_region_brain.png)
+*Where masking a cortical region changes the output of this proxy classifier. It is not evidence of anatomical validity.*
 
 The deliverable is the **method verdict and a validation template**, not a diagnostic classifier.
 The proxy head is intentionally modest (~66% CV accuracy) — accuracy is not the point.
@@ -44,6 +50,13 @@ The proxy head is intentionally modest (~66% CV accuracy) — accuracy is not th
 
 *Left: deletion/insertion AUC. Right: trained-vs-random similarity; Integrated Gradients (M4) stays correlated even
 when the whole network is reinitialized, so its map is input-driven.*
+
+## Limits
+
+- All maps and scores are computed on scans the classifier head was trained on; rankings could differ on unseen scans.
+- One random-weight draw: the close sanity verdicts (M5, M8, M2) are provisional.
+- An adult atlas is applied to preschool brains after affine registration only, so region names are approximate.
+- Early-block Grad-CAM (M2) is empty for the younger age group (20 of 20 younger, 0 of 11 older scans checked).
 
 ## What makes this a clean test
 
@@ -71,6 +84,8 @@ when the whole network is reinitialized, so its map is input-driven.*
 | `code/merge_region_fills.py` | Merges the mean-fill and zero-fill region runs, pooled BH-FDR, method-to-masking correlations |
 | `code/sex_decoding.py` | Sex decoding from the frozen features (why age group is the proxy) |
 | `code/fetch_osf_scans.py`, `fetch_extra_scans.py` | Two-pass cohort loader (handles the ID-hyphenation mismatch) |
+| `code/posthoc_checks.py`, `code/gradcam_depth.py` | Post-hoc checks run on CPU (training accuracy, mean fill, region intervals, Grad-CAM by block) |
+| `code/make_result_figures.py` | Draws the result figures from `results/` |
 | `results/` | Result tables, REPORT, figures |
 
 Not committed (`.gitignore`): `full_ds/`, `upload/`, `prep_output/`, `weights/`, archives.
@@ -82,8 +97,10 @@ Not committed (`.gitignore`): `full_ds/`, `upload/`, `prep_output/`, `weights/`,
 2. `python code/fetch_extra_scans.py` — second pass, recovers 11 children with different ID hyphenation (cohort → 96)
 3. Run `code/preprocess.py` as a Kaggle script with the 96 scans, the MNI152 template and the brain-extraction weights attached
 
-**Analysis** (current results): run `code/kaggle_attributions.py` on the preprocessed volumes, then `code/kaggle_region_test.py` once with `FILL = "mean"` and once with `FILL = "zero"`, and merge locally:
+**Analysis** (current results): run `code/kaggle_features.py` (classifier accuracy, permutation test, `age_head.pt`), then attach `age_head.pt` and run `code/kaggle_attributions.py` on the preprocessed volumes, then `code/kaggle_region_test.py` once with `FILL = "mean"` and once with `FILL = "zero"`, and merge locally:
 `python code/merge_region_fills.py results <mean run>/results <zero run>/results`
+
+**Figures:** `python code/make_result_figures.py DATA_DIR example_maps.npz paper/figures`, where `DATA_DIR` holds the atlas and preprocessed volumes and `example_maps.npz` comes from `code/kaggle_example_maps.py`. The other figures come from `code/plot_layer_probes.py`, `code/make_prep_figures.py` and `code/make_fig_qc_sheet.py`.
 
 Dependencies: `torch`, `nibabel`, `scikit-learn`, `scipy`, `antspyx`, `antspynet`, `nilearn`, plus `captum` and `zennit`
 for the attribution methods.

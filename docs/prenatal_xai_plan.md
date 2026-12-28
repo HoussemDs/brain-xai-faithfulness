@@ -77,7 +77,7 @@ Measure: cross-validated probe accuracy and its permutation p-value (older-vs-yo
 
 ## 6. Methods
 
-Same test scans and trained SFCN for all. IDs match `code/run_all_methods.py`. (This script and `code/rex_3d.py` were later removed; they are in git history. The reported results come from `code/kaggle_attributions_fixed_registration.py`.)
+Same test scans and trained SFCN for all. The registered text names `code/run_all_methods.py` and `code/rex_3d.py`; neither is in this repository. The reported results come from `code/kaggle_features.py`, `code/kaggle_attributions.py` and `code/kaggle_region_test.py`.
 
 | ID | Method | Implementation |
 |---|---|---|
