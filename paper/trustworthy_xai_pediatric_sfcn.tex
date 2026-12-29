@@ -49,7 +49,7 @@ trained and random models). The methods agree only weakly (mean pairwise Spearma
 variants are anti-correlated. In a corrected region-masking test, three regions (Precentral Gyrus, Superior
 Parietal Lobule and Middle Frontal Gyrus) pass both the registered and a stricter contiguous null under mean fill,
 but their effects are small (0.03 to 0.09), the stricter results sit just under the threshold, and none of these three passes under zero fill, so I do not treat them as established anatomy. The proxy classifier is modest (66\%
-cross-validated accuracy) all maps and scores are computed on scans the classifier head was trained on, and no claim is made about prenatal alcohol exposure. The practical lesson is to
+cross-validated accuracy), all maps and scores are computed on scans the classifier head was trained on, and no claim is made about prenatal alcohol exposure. The practical lesson is to
 validate an attribution map before reading it anatomically, and to report faithfulness under more than one fill.
 \end{abstract}
 
@@ -189,7 +189,7 @@ UK~Biobank/MNI152 distribution it was trained on; registering the children into 
 template would move the inputs off that distribution and invalidate the very features I am
 examining. Keeping the model's native space is therefore the least invasive option
 for a frozen backbone. Its one cost is that an adult atlas is then applied to preschool brains
-through affine-only registration, so region-level anatomical labels are approximate; I bound
+through affine-only registration, so region-level anatomical labels are approximate; I return to
 that cost in Section~\ref{sec:limits}.
 
 \subsection{Model}
@@ -346,7 +346,7 @@ box occlusion minus Guided Backprop in insertion AUC is $-0.375$ [$-0.430$, $-0.
 
 Early-block Grad-CAM (M2) has the highest deletion AUC of the nine methods under all three
 fills, but its maps are constant for many children (Section~\ref{sec:sanity}), and the voxel ranking is then
-arbitrary. The same applies to tied voxels inside the coarse cells of M1 and M9, where the order among ties follows the sort routine. The random-order baseline also depends on the fill (deletion 0.624, 0.636 and 0.913 for zero, mean and
+arbitrary. The same applies to tied voxels inside the coarse cells of M1, where the order among ties follows the sort routine. The random-order baseline also depends on the fill (deletion 0.624, 0.636 and 0.913 for zero, mean and
 blur), so deletion AUC is not a fill-independent scale. I therefore do not name a most faithful method.
 
 As a post-hoc check on the choice of early layer, I recomputed M2 one block deeper (\texttt{conv\_3}, the fourth
@@ -419,7 +419,7 @@ As a further post-hoc check, I repeated the test with five random draws for M1, 
 \begin{table}[H]
 \centering
 \caption{Randomized-weight sanity check. Spearman correlation, trained vs.\ random model
-(lower is better).}
+(closer to zero is better).}
 \label{tab:sanity}
 \begin{tabular}{lcl}
 \toprule
@@ -961,15 +961,15 @@ The mean over the 36 off-diagonal pairs (upper triangle) is 0.31.
 \toprule
 & M1 & M2 & M3 & M4 & M5 & M6 & M7 & M8 & M9 \\
 \midrule
-M1 & 1.00 & -0.72 & +0.10 & +0.13 & -0.02 & -0.01 & +0.31 & +0.22 & +0.56 \\
-M2 & -0.72 & 1.00 & -0.36 & -0.33 & -0.25 & -0.28 & -0.34 & -0.16 & -0.69 \\
-M3 & +0.10 & -0.36 & 1.00 & +0.86 & +0.94 & +0.92 & +0.64 & +0.63 & +0.54 \\
-M4 & +0.13 & -0.33 & +0.86 & 1.00 & +0.85 & +0.83 & +0.54 & +0.62 & +0.58 \\
-M5 & -0.02 & -0.25 & +0.94 & +0.85 & 1.00 & +0.99 & +0.54 & +0.49 & +0.39 \\
-M6 & -0.01 & -0.28 & +0.92 & +0.83 & +0.99 & 1.00 & +0.52 & +0.45 & +0.39 \\
-M7 & +0.31 & -0.34 & +0.64 & +0.54 & +0.54 & +0.52 & 1.00 & +0.59 & +0.40 \\
-M8 & +0.22 & -0.16 & +0.63 & +0.62 & +0.49 & +0.45 & +0.59 & 1.00 & +0.45 \\
-M9 & +0.56 & -0.69 & +0.54 & +0.58 & +0.39 & +0.39 & +0.40 & +0.45 & 1.00 \\
+M1 & 1.00 & $-$0.72 & +0.10 & +0.13 & $-$0.02 & $-$0.01 & +0.31 & +0.22 & +0.56 \\
+M2 & $-$0.72 & 1.00 & $-$0.36 & $-$0.33 & $-$0.25 & $-$0.28 & $-$0.34 & $-$0.16 & $-$0.69 \\
+M3 & +0.10 & $-$0.36 & 1.00 & +0.86 & +0.94 & +0.92 & +0.64 & +0.63 & +0.54 \\
+M4 & +0.13 & $-$0.33 & +0.86 & 1.00 & +0.85 & +0.83 & +0.54 & +0.62 & +0.58 \\
+M5 & $-$0.02 & $-$0.25 & +0.94 & +0.85 & 1.00 & +0.99 & +0.54 & +0.49 & +0.39 \\
+M6 & $-$0.01 & $-$0.28 & +0.92 & +0.83 & +0.99 & 1.00 & +0.52 & +0.45 & +0.39 \\
+M7 & +0.31 & $-$0.34 & +0.64 & +0.54 & +0.54 & +0.52 & 1.00 & +0.59 & +0.40 \\
+M8 & +0.22 & $-$0.16 & +0.63 & +0.62 & +0.49 & +0.45 & +0.59 & 1.00 & +0.45 \\
+M9 & +0.56 & $-$0.69 & +0.54 & +0.58 & +0.39 & +0.39 & +0.40 & +0.45 & 1.00 \\
 \bottomrule
 \end{tabular}
 \end{table}

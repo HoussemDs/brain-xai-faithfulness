@@ -157,6 +157,8 @@ def sanity_fig():
         ax.plot([mean] * 2, [i - 0.38, i + 0.38], color="black", lw=1.6)
         ax.text(1.04, i, f"{mean:+.2f}  {'pass' if ok else 'FAIL'}", va="center", color=c, fontsize=7.5, fontweight="bold")
     ax.axvline(0, color="0.6", lw=0.8)
+    for t in (-0.3, 0.3):
+        ax.axvline(t, color="0.3", ls=":", lw=1)
     ax.set_yticks(range(len(order)), [label(m) for m in order])
     ax.set_ylim(len(order) - 0.4, -0.6)
     ax.set_xlim(-1, 1)
