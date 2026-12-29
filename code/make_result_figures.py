@@ -117,7 +117,7 @@ def faithfulness():
             ax.set_xlabel(f"AUC ({arrow})", fontsize=7)
             ax.set_xlim(0, 1)
             if row == 1 and fill == "mean":
-                ax.text(0.04, 4, "uninformative:\nall equal\nrandom", fontsize=6.5, style="italic", va="center")
+                ax.text(0.04, 4, "uninformative:\nsame as\nrandom", fontsize=6.5, style="italic", va="center")
     axes[0][0].set_yticks(ypos, [label(m) for m in IDS])
     axes[0][0].set_ylim(len(IDS) - 0.3, -0.6)
     fig.tight_layout()
