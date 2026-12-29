@@ -44,7 +44,7 @@ using an age-group proxy task on 96 children from the public Calgary Preschool c
 most faithful depends on what removed voxels are replaced with: box occlusion wins under zero fill (deletion AUC
 0.24 against 0.54--0.87, partly by construction), Guided Backprop wins under blur fill on both deletion and
 insertion, and under mean fill the insertion curve is uninformative. Five of the nine methods fail a
-randomized-weight sanity check, two of them narrowly and Integrated Gradients clearly (Spearman $r=0.92$ between
+randomized-weight sanity check in the first random draw, two of them narrowly and Integrated Gradients clearly (Spearman $r=0.92$ between
 trained and random models). The methods agree only weakly (mean pairwise Spearman 0.31), and the two Grad-CAM
 variants are anti-correlated. In a corrected region-masking test, three regions (Precentral Gyrus, Superior
 Parietal Lobule and Middle Frontal Gyrus) pass both the registered and a stricter contiguous null under mean fill,
@@ -90,7 +90,7 @@ and methods agree only weakly on which regions matter. Figure~\ref{fig:glance} s
 \begin{figure}[!htbp]
 \centering
 \includegraphics[width=\linewidth]{00_scorecard.png}
-\caption{The nine methods at a glance. Green: deletion AUC below, or insertion AUC above, the random-order baseline under the same fill, or a passed randomized-weight check ($|r|<0.3$); red: the opposite; faint: the 95\% interval of the method overlaps that of random order. Mean-fill insertion is omitted because it is uninformative (Section~\ref{sec:faith}). The last two columns are descriptive: correlation of the region-level attribution with zero-fill masking effects, and blob count. Box occlusion's zero-fill result is partly by construction, and the early-block Grad-CAM verdict changes with a second random draw.}
+\caption{The nine methods at a glance. Green: deletion AUC below, or insertion AUC above, the random-order baseline under the same fill, or a passed randomized-weight check ($|r|<0.3$); red: the opposite; faint: the 95\% interval of the method overlaps that of random order. Mean-fill insertion is omitted because it is uninformative (Section~\ref{sec:faith}). The last two columns are descriptive: correlation of the region-level attribution with zero-fill masking effects, and blob count. Box occlusion's zero-fill result is partly by construction, and the verdicts shown are from one random draw; those of M1, M2 and M5 change in further draws (Section~\ref{sec:sanity}).}
 \label{fig:glance}
 \end{figure}
 
@@ -273,7 +273,7 @@ learned structure. I use the standard complete-randomization variant; the layer-
 cascading variant of \citet{adebayo2018} was not run (Section~\ref{sec:limits}). Maps are
 compared as the per-voxel absolute attribution: for each scan, one Spearman correlation is taken over
 all voxels of the two maps, and these are averaged over the 96 scans; the random model is a single reinitialization from a fixed seed, so
-the check uses one random draw rather than an average over seeds. A method is scored PASS when
+the registered verdict uses one random draw rather than an average over seeds (a post-hoc check with five draws is in Section~\ref{sec:sanity}). A method is scored PASS when
 $|r|<0.3$; this band is a threshold fixed in the analysis code, not a registered or published constant, and is drawn as the
 dotted lines in Fig.~\ref{fig:sanity}.
 
@@ -407,13 +407,14 @@ four methods pass the $|r|<0.3$ threshold and five do not (Table~\ref{tab:sanity
 so on this network it reflects image structure rather than learned content. Part of this is mechanical: with the zero baseline I
 use, Integrated Gradients is closely related to the input-times-gradient form, so a dependence on input intensity is built into the method (at a zero baseline it is the input multiplied by the path-averaged gradient \citep{sundararajan2017}). That this survives weight randomization is a result of the present study. LRP (0.39) and early-block Grad-CAM ($-0.37$) also fail. SmoothGrad (0.301) and Guided Backprop (0.32) sit just above the threshold, so their verdicts would change with a slightly different cut-off or random draw. Guided Backprop was included as a negative control and \citet{adebayo2018} report it to be invariant to randomization of the upper layers.
 
-For early-block Grad-CAM the correlation is defined for only 47 of the 96 children. For the other 49 at least one of the two maps is constant, so the correlation is undefined. These are all 48 younger children and one older child. A post-hoc recomputation shows the reason (\texttt{code/gradcam\_depth.py}; 31 scans, \texttt{results/gradcam\_empty\_maps.csv}): towards the younger class, the gradient-weighted sum of the third block's activations is negative at every position, so the ReLU removes the whole map (20 of 20 younger scans empty, 0 of 11 older). For the younger children, M2's voxel ranking is therefore arbitrary. Empty maps are not the whole explanation, because M2's zero-fill deletion AUC is also high for the older children (0.931). Its sanity value and its other scores should be read with that limit. The check uses one complete randomization, so passing it is necessary, not sufficient.
+For early-block Grad-CAM the correlation is defined for only 47 of the 96 children. For the other 49 at least one of the two maps is constant, so the correlation is undefined. These are all 48 younger children and one older child. A post-hoc recomputation shows the reason (\texttt{code/gradcam\_depth.py}; 31 scans, \texttt{results/gradcam\_empty\_maps.csv}): towards the younger class, the gradient-weighted sum of the third block's activations is negative at every position, so the ReLU removes the whole map (20 of 20 younger scans empty, 0 of 11 older). For the younger children, M2's voxel ranking is therefore arbitrary. Empty maps are not the whole explanation, because M2's zero-fill deletion AUC is also high for the older children (0.931). Its sanity value and its other scores should be read with that limit. The registered check uses one complete randomization, so passing it is necessary, not sufficient.
 
 A post-hoc rerun shows that the early-block verdict is not stable. On a CPU, which draws different random weights
 from the GPU used above even with the same seed, the trained M2 maps reproduce their earlier deletion and insertion
 scores (checked on 12 scans), but the trained-versus-random correlation is 0.04, defined for only 18 scans, which
-would pass the threshold. The verdicts in Table~\ref{tab:sanity} are those of the first draw; the other eight methods
-were not rerun with a second one.
+would pass the threshold. The verdicts in Table~\ref{tab:sanity} are those of the first draw.
+
+As a further post-hoc check, I repeated the test with five random draws for M1, M2, M3, M5, M6, M7 and M8 on 48 scans, 24 from each age group (\texttt{code/}\allowbreak\texttt{kaggle\_sanity\_}\allowbreak\texttt{seeds.py}, \texttt{results/}\allowbreak\texttt{sanity\_seeds\_}\allowbreak\texttt{per\_scan.csv}; Table~\ref{tab:seeds}). The first draw is the one used above, and on these 48 scans it gives values within 0.006 of Table~\ref{tab:sanity}. Saliency and VarGrad pass in all five draws, and LRP and Guided Backprop fail in all five. Three verdicts depend on the draw: final-block Grad-CAM fails in one of five, early-block Grad-CAM fails in two, and SmoothGrad passes in all five on these scans (0.299 in the first draw, against 0.301 on all 96). Integrated Gradients and box occlusion were not repeated.
 
 \begin{table}[H]
 \centering
@@ -433,6 +434,26 @@ M8 Guided Backprop & 0.322 & FAIL \\
 M2 Grad-CAM (early), 47 children & $-0.367$ & FAIL \\
 M7 LRP & 0.388 & FAIL \\
 \textbf{M4 Integrated Gradients} & \textbf{0.925} & \textbf{FAIL} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Post-hoc: mean Spearman correlation, trained vs.\ random model, for five random draws (48 scans; early-block Grad-CAM is defined on 4 to 24 of them, and final-block Grad-CAM on 24 in draw 2). A star marks $|r|\geq0.3$.}
+\label{tab:seeds}
+\small
+\begin{tabular}{lrrrrrc}
+\toprule
+Method & Draw 1 & Draw 2 & Draw 3 & Draw 4 & Draw 5 & Passes \\
+\midrule
+M1 Grad-CAM (final) & $-0.119$ & 0.020 & $-0.310^{*}$ & $-0.032$ & 0.274 & 4/5 \\
+M2 Grad-CAM (early) & $-0.372^{*}$ & 0.036 & 0.121 & 0.073 & $-0.516^{*}$ & 3/5 \\
+M3 Saliency & 0.232 & 0.192 & 0.232 & 0.293 & 0.234 & 5/5 \\
+M5 SmoothGrad & 0.299 & 0.172 & 0.129 & 0.184 & 0.143 & 5/5 \\
+M6 VarGrad & 0.260 & 0.143 & 0.106 & 0.157 & 0.117 & 5/5 \\
+M7 LRP & $0.386^{*}$ & $0.358^{*}$ & $0.359^{*}$ & $0.353^{*}$ & $0.313^{*}$ & 0/5 \\
+M8 Guided Backprop & $0.320^{*}$ & $0.313^{*}$ & $0.345^{*}$ & $0.362^{*}$ & $0.346^{*}$ & 0/5 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -663,7 +684,7 @@ adult-trained backbone is off-distribution for preschool brains in any case.
 
 \textbf{Methods not tested.} I measured agreement between methods but not the stability of any one method under
 input perturbations or random seeds. The sanity check uses one complete randomization, not the layer-by-layer
-cascade of \citet{adebayo2018}, which would show where in the backbone a method's dependence breaks down. One draw and a chosen threshold of 0.3 make the close verdicts (M5 at 0.301, M8 at 0.322, and M2) provisional; the Integrated Gradients failure ($r=0.92$) is far from the threshold. Deletion and insertion curves cover only the top 30\% of voxels, and no retraining-based test such as ROAR was run. The
+cascade of \citet{adebayo2018}, which would show where in the backbone a method's dependence breaks down. With a chosen threshold of 0.3, the verdicts for M1, M2 and M5 depend on the random draw (Table~\ref{tab:seeds}); the Integrated Gradients failure ($r=0.92$) is far from the threshold. Deletion and insertion curves cover only the top 30\% of voxels, and no retraining-based test such as ROAR was run. The
 random-order baseline orders voxels at random, a weaker null than a sparsity-matched random map.
 
 \textbf{Region test.} The answer depends heavily on the null model: scattered random voxels make almost any solid
@@ -675,7 +696,7 @@ first run. Method-to-masking correlations use the same 48 regions, so they inher
 \section{Conclusion}
 On a frozen pretrained SFCN, nine explanation methods gave sharply different accounts of what
 the model uses. Faithfulness rankings depended on the perturbation fill and no method was consistently most faithful. Integrated Gradients clearly failed a basic
-sanity check, four other methods also exceeded the threshold, and the methods agreed only weakly. The region test depended on the null model; three regions passed both nulls under the primary fill, with small effects; none of the three carried over to zero fill, where only one other region (Subcallosal Cortex) passed, and only under pooled correction. This rests on one frozen backbone, one head and one cohort, so the protocol is a template to reuse and test, not a settled procedure. The practical message for
+sanity check, four other methods also exceeded the threshold in the first random draw (LRP and Guided Backprop in all five repeated draws), and the methods agreed only weakly. The region test depended on the null model; three regions passed both nulls under the primary fill, with small effects; none of the three carried over to zero fill, where only one other region (Subcallosal Cortex) passed, and only under pooled correction. This rests on one frozen backbone, one head and one cohort, so the protocol is a template to reuse and test, not a settled procedure. The practical message for
 neuroimaging XAI is that attribution maps must be validated
 for faithfulness, model-dependence, and anatomical significance, before any of them is
 read as evidence about the brain.

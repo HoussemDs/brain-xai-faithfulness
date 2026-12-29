@@ -14,7 +14,7 @@ scores are computed on scans the classifier head was trained on.
 On a frozen pretrained SFCN with an age-group proxy head, the nine explanation methods disagree
 sharply. Under zero fill, occlusion-based M9 has the lowest deletion AUC and early-block Grad-CAM (M2)
 the highest; rankings change with the fill, so no method is claimed most faithful. Four of nine methods pass
-the randomized-weight sanity check and five fail it, **Integrated Gradients (M4)** clearly (r = 0.92).
+the randomized-weight sanity check and five fail it in the first random draw, **Integrated Gradients (M4)** clearly (r = 0.92).
 Methods agree only weakly with each other (mean pairwise Spearman 0.31). Region test: three regions pass both nulls under mean fill, with small effects that do not carry over to zero fill.
 
 The value of this study is the **method verdict**, not the classifier's accuracy. It says nothing
@@ -137,6 +137,18 @@ the rest). The check is a single random draw with complete randomization. The ca
 
 Post-hoc (`code/posthoc_checks.py`): with random weights drawn on a CPU instead of the GPU (same seed), M2 gives r = 0.04 on only 18 scans, which would pass, so its verdict is not stable. M2 one block deeper (conv_3): deletion 0.738 / 0.707 / 0.869 and insertion 0.576 / 0.500 / 0.534 (zero / mean / blur), sanity r = -0.08 on 48 scans. The head classifies all 96 of its training scans correctly. Every scan's mean fill is 1.0, which the model reads as the younger class, so mean-fill insertion is uninformative. Per-child 95% intervals for the four candidate regions are in `region_candidate_ci.csv`; all exclude zero. M2's blank maps follow the age group: in a post-hoc recomputation of 31 scans, the map was empty for all 20 younger children and none of the 11 older ones (`gradcam_empty_maps.csv`).
 
+Post-hoc, five random draws (48 scans; `code/kaggle_sanity_seeds.py`, `sanity_seeds_per_scan.csv`):
+
+| Method | Draw 1 | Draw 2 | Draw 3 | Draw 4 | Draw 5 | Passes |
+|---|---|---|---|---|---|---|
+| M1 Grad-CAM (final) | -0.119 | 0.020 | -0.310 | -0.032 | 0.274 | 4/5 |
+| M2 Grad-CAM (early) | -0.372 | 0.036 | 0.121 | 0.073 | -0.516 | 3/5 |
+| M3 Saliency | 0.232 | 0.192 | 0.232 | 0.293 | 0.234 | 5/5 |
+| M5 SmoothGrad | 0.299 | 0.172 | 0.129 | 0.184 | 0.143 | 5/5 |
+| M6 VarGrad | 0.260 | 0.143 | 0.106 | 0.157 | 0.117 | 5/5 |
+| M7 LRP | 0.386 | 0.358 | 0.359 | 0.353 | 0.313 | 0/5 |
+| M8 Guided Backprop | 0.320 | 0.313 | 0.345 | 0.362 | 0.346 | 0/5 |
+
 ![Randomized-weight sanity check](figures/09_sanity.png)
 
 ## 6. Resolution
@@ -256,7 +268,7 @@ From plan section 2, each marked against what this public-data study can show:
 - Method-to-masking correlations use the same 48 regions and inherit their spatial autocorrelation.
 - The sample was fixed by data availability, with no a priori power calculation; small effects may be missed.
 - All maps and scores are computed on training scans, so method rankings could differ on unseen scans.
-- The sanity check uses one random-weight draw, so the close verdicts (M2, M5, M8) are provisional.
+- The sanity verdicts for M1, M2 and M5 depend on the random draw; M4 and M9 were checked with one draw.
 - An adult atlas is applied to preschool brains after affine registration only, so region names are approximate.
 - **This validates an explanation protocol on an age-group proxy in public controls.** It says nothing
   about alcohol exposure, FASD, or the paper's clinical regions. The deliverable is the method verdict:
@@ -265,7 +277,7 @@ From plan section 2, each marked against what this public-data study can show:
 
 ## 14. Next steps
 
-Cross-fitted attribution (each scan explained by a head trained without that child) and repeated random-weight
-draws. Optional fine-tuning (H7). PAE-data access via collaboration would be required to extend any of this to
+Cross-fitted attribution (each scan explained by a head trained without that child) and random-weight
+draws for M4 and M9. Optional fine-tuning (H7). PAE-data access via collaboration would be required to extend any of this to
 the clinical question. A larger region null (N_NULL = 1,000) would need split Kaggle runs, because one
 kernel is capped at 12 hours.

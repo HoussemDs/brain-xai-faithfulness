@@ -32,7 +32,7 @@ explanation methods on the exact backbone, on data anyone can download.
 | Question | Verdict |
 |---|---|
 | **Faithful?** (do the flagged voxels drive the output) | **Depends on the perturbation fill.** Under zero fill the box-occlusion method (M9) has the lowest deletion AUC (0.24); under mean fill insertion is uninformative (about 0.50 for all), and under blur fill Guided Backprop leads. No method is claimed to be most faithful. |
-| **Model-driven, not input-driven?** | 4 of 9 pass a randomized-weight sanity check, 5 fail; **Integrated Gradients** fails clearly (Spearman **r = 0.92** between trained and random model). |
+| **Model-driven, not input-driven?** | 4 of 9 pass a randomized-weight sanity check, 5 fail in the first random draw (M1, M2 and M5 change verdict in further draws); **Integrated Gradients** fails clearly (Spearman **r = 0.92** between trained and random model). |
 | **Consistent across methods?** | Weak: mean pairwise region-level Spearman **0.31**; the two Grad-CAM variants are anti-correlated. |
 | **Deeper layer more informative?** (H5) | **Not supported.** Raw linear probe on the third block: accuracy 0.697, ROC AUC 0.761; on block 6: 0.687, 0.745. |
 | **Anatomically valid?** | **Limited.** Precentral Gyrus, Superior Parietal Lobule and Middle Frontal Gyrus pass both the registered and a stricter contiguous null under the primary mean fill, but effects are small (0.03 to 0.09) and none of the three passes under zero fill. |
@@ -54,7 +54,7 @@ when the whole network is reinitialized, so its map is input-driven.*
 ## Limits
 
 - All maps and scores are computed on scans the classifier head was trained on; rankings could differ on unseen scans.
-- One random-weight draw: the close sanity verdicts (M5, M8, M2) are provisional.
+- Sanity verdicts depend on the random draw for M1, M2 and M5 (five draws, `results/sanity_seeds_per_scan.csv`); M4 and M9 have one draw.
 - An adult atlas is applied to preschool brains after affine registration only, so region names are approximate.
 - Early-block Grad-CAM (M2) is empty for the younger age group (20 of 20 younger, 0 of 11 older scans checked).
 
